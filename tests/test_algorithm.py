@@ -13,6 +13,8 @@ from grpo.algorithm import (
     group_advantages,
     grpo_loss,
     grpo_step,
+    per_token_logps,
+    stopped,
     true_lengths,
 )
 from grpo.config import RewardComponentConfig, RewardConfig, SamplingConfig
@@ -62,6 +64,27 @@ def test_true_lengths_include_the_stop_token():
                          [5, 6, 7, 11, 12, 13, 14, 1],
                          [5, 6, 7, 11, 12, 13, 14, 15]])
     assert true_lengths(seqs, 3, 1) == [6, 8, 8]
+
+
+def test_stopped_flags_answers_cut_off_at_the_token_budget():
+    seqs = torch.tensor([[5, 6, 7, 11, 12, 1, 0, 0],      # stopped on 1
+                         [5, 6, 7, 11, 12, 13, 14, 15],   # never stopped: truncated
+                         [5, 6, 7, 11, 0, 0, 0, 0]])      # stopped on a second stop id (= pad)
+    assert stopped(seqs, 3, [0, 1]) == [True, False, True]
+    assert stopped(seqs, 3, 1) == [True, False, False]
+
+
+def test_entropy_of_uniform_logits_is_log_vocab():
+    from types import SimpleNamespace
+
+    class Uniform(torch.nn.Module):
+        def forward(self, x, attention_mask=None):
+            return SimpleNamespace(logits=torch.zeros(*x.shape, 20))
+
+    pol = SimpleNamespace(model=Uniform(), tokenizer=None)
+    lp, ent = per_token_logps(pol, torch.tensor([[1, 2, 3, 4]]), with_entropy=True)
+    assert lp.shape == ent.shape == (1, 3)
+    assert torch.allclose(ent, torch.full((1, 3), math.log(20)))
 
 
 def test_true_lengths_stop_on_any_stop_token():

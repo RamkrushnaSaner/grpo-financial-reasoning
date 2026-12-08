@@ -8,10 +8,11 @@ from .rollout import (
     decoding_kwargs,
     generate_group,
     per_token_logps,
+    stopped,
     true_lengths,
 )
 from .step import StepResult, grpo_step
 
 __all__ = ["ADVANTAGES", "LOSSES", "StepResult", "build_prompt_ids", "completion_mask",
            "decoding_kwargs", "generate_group", "group_advantages", "grpo_loss", "grpo_step",
-           "k3_kl", "per_token_logps", "true_lengths"]
+           "k3_kl", "per_token_logps", "stopped", "true_lengths"]

@@ -3,7 +3,8 @@ pipeline.
 
     <output_dir>/<name>/
       config.yaml       the fully resolved config that produced this run
-      manifest.json     fingerprints, versions, git commit, command, timestamps
+      manifest.json     fingerprints, versions, git commit, command, timestamps,
+                        hardware, model commit and dtypes, stage times, peak memory
       run.log           human-readable log
       metrics.jsonl     one record per training step
       train.json        training history and summary
@@ -26,6 +27,7 @@ import datetime
 import platform
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence
 
@@ -54,8 +56,8 @@ from .validation import validate_math, validate_reference_policy
 
 # Settings that change a held-out evaluation of the BASE model. Training's
 # ``sampling`` is deliberately absent: evaluation has its own decoding.
-EVAL_KEYS = ("model.loader", "model.name", "model.load_in_4bit", "task", "evaluation.decoding",
-             "evaluation.n", "evaluation.k", "experiment.seed")
+EVAL_KEYS = ("model.loader", "model.name", "model.revision", "model.load_in_4bit", "task",
+             "evaluation.decoding", "evaluation.n", "evaluation.k", "experiment.seed")
 # Settings that change how the policy is constructed (a loaded policy can be reused across
 # configs that agree on these).
 MODEL_KEYS = ("model",)
@@ -102,6 +104,51 @@ def _versions() -> Dict[str, Optional[str]]:
     return out
 
 
+def _hardware() -> Dict[str, object]:
+    """What the run ran on. Colab can hand out a different GPU from one session to
+    the next, and speed, memory and float behaviour depend on it."""
+    import torch
+    out: Dict[str, object] = dict(device="cpu", cuda=torch.version.cuda)
+    if torch.cuda.is_available():
+        props = torch.cuda.get_device_properties(0)
+        out.update(device=torch.cuda.get_device_name(0), gpu_count=torch.cuda.device_count(),
+                   gpu_memory_gb=round(props.total_memory / 2**30, 2),
+                   compute_capability=f"{props.major}.{props.minor}",
+                   cudnn=torch.backends.cudnn.version())
+    return out
+
+
+def _model_info(policy) -> Dict[str, object]:
+    """The weights actually loaded: Hugging Face commit and parameter dtypes (4-bit
+    layers show as uint8). An unpinned model name can resolve to new weights later."""
+    from collections import Counter
+    params = list(policy.model.parameters())
+    out: Dict[str, object] = dict(
+        commit=getattr(getattr(policy.model, "config", None), "_commit_hash", None),
+        param_dtypes=dict(Counter(str(p.dtype).replace("torch.", "") for p in params)),
+        trainable_params=sum(p.numel() for p in params if p.requires_grad),
+        total_params=sum(p.numel() for p in params))
+    head = getattr(policy.model, "get_output_embeddings", lambda: None)()
+    if head is not None and getattr(head, "weight", None) is not None:
+        out["lm_head_dtype"] = str(head.weight.dtype).replace("torch.", "")
+    return out
+
+
+def _peak_memory_gb() -> Optional[float]:
+    import torch
+    if not torch.cuda.is_available():
+        return None
+    return round(torch.cuda.max_memory_allocated() / 2**30, 3)
+
+
+def update_manifest(run_dir: Path, **fields) -> dict:
+    path = Path(run_dir) / "manifest.json"
+    manifest = load_json(path)
+    manifest.update(fields)
+    save_json(manifest, path)
+    return manifest
+
+
 def write_manifest(run_dir: Path, cfg: Config, config_path: Optional[str]) -> dict:
     run_dir.mkdir(parents=True, exist_ok=True)
     (run_dir / "config.yaml").write_text(yaml.safe_dump(cfg.to_dict(), sort_keys=False))
@@ -111,7 +158,8 @@ def write_manifest(run_dir: Path, cfg: Config, config_path: Optional[str]) -> di
         config_path=config_path, command=" ".join(sys.argv),
         fingerprints=dict(training=training_fingerprint(cfg),
                           evaluation=fingerprint_of(cfg, EVAL_KEYS)),
-        versions=_versions(), git=_git_state(), platform=platform.platform())
+        versions=_versions(), git=_git_state(), platform=platform.platform(),
+        hardware=_hardware())
     save_json(manifest, run_dir / "manifest.json")
     return manifest
 
@@ -130,9 +178,21 @@ def run_pipeline(cfg: Config, *, config_path: Optional[str] = None, probes: Opti
         f"clip fractions {val['clip_fracs']}  PASS")
 
     set_seed(cfg.experiment.seed)
+    _reset_peak_memory()
     policy = policy if policy is not None else load_policy(cfg.model)
+    update_manifest(run_dir, model=_model_info(policy))
+    if cfg.model.loader == "hf_lora" and cfg.model.revision is None:
+        say("   model.revision is not pinned: manifest.json records the commit actually loaded")
     task = build_task(cfg.task)
     eval_fp = fingerprint_of(cfg, EVAL_KEYS)
+    seconds: Dict[str, float] = {}
+    tick = time.perf_counter()
+
+    def lap(stage: str) -> None:
+        nonlocal tick
+        now = time.perf_counter()
+        seconds[stage] = round(now - tick, 1)
+        tick = now
 
     say("== 2/6 BEFORE: base model ==")
 
@@ -142,9 +202,11 @@ def run_pipeline(cfg: Config, *, config_path: Optional[str] = None, probes: Opti
         return evaluate(policy, task, cfg, log=say)
     before = cached_json(Path(cfg.experiment.output_dir) / "_baselines" / f"{eval_fp}.json",
                          eval_fp, measure_before, say)
+    lap("before")
 
     say("== 3/6 GRPO training ==")
     train_result = train(policy, task, cfg, run_dir, say)
+    lap("train")
     ref = validate_reference_policy(policy, build_prompt_ids(policy, task.messages(task[0])),
                                     verbose=False)
     say(f"   reference vs trained policy: mean |diff log p| {ref['mean_abs_diff']:.3e} PASS")
@@ -156,6 +218,7 @@ def run_pipeline(cfg: Config, *, config_path: Optional[str] = None, probes: Opti
         training=train_result["fingerprint"], adapter=file_sha256(run_dir / "adapter.pt")))
     after = cached_json(run_dir / "eval_after.json", after_fp,
                         lambda: evaluate(policy, task, cfg, log=say), say)
+    lap("after")
 
     say("== 5/6 comparison ==")
     comp = compare(before, after)
@@ -175,11 +238,13 @@ def run_pipeline(cfg: Config, *, config_path: Optional[str] = None, probes: Opti
         save_json(rows, run_dir / "probes.json")
         probes_text = summarize_probes(rows)
         say("\n" + probes_text)
+        lap("probes")
 
     (run_dir / "report.md").write_text(render_report(
         name=cfg.experiment.name, config_path=config_path, fingerprint=train_result["fingerprint"],
         validation=val, reference=ref, train=train_result, comparison=comparison_text,
         probes=probes_text))
+    update_manifest(run_dir, stage_seconds=seconds, peak_memory_gb=_peak_memory_gb())
     say(f"artifacts -> {run_dir}/ (report.md, comparison.json, metrics.jsonl, curves.png, ...)")
     return dict(run_dir=str(run_dir), before=before, after=after, comparison=comp,
                 train=train_result, policy=policy)
@@ -242,6 +307,12 @@ def sweep(config_paths: Sequence[str], overrides=None, probes: Optional[bool] = 
         policy = out["policy"]
         run_dirs.append(Path(out["run_dir"]))
     return summarize_runs(run_dirs)
+
+
+def _reset_peak_memory() -> None:
+    import torch
+    if torch.cuda.is_available():
+        torch.cuda.reset_peak_memory_stats()
 
 
 def _free_gpu() -> None:

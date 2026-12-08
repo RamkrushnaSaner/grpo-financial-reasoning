@@ -66,6 +66,15 @@ def true_lengths(seqs: torch.Tensor, plen: int,
     return lengths
 
 
+def stopped(seqs: torch.Tensor, plen: int, stop_ids: Union[int, Iterable[int]]) -> List[bool]:
+    """Whether each answer ended on a stop token. False means it was cut off at
+    ``max_new_tokens``: a truncated answer usually loses its ``Answer:`` line and
+    scores zero, which looks like a reasoning failure unless it is counted."""
+    stop = torch.tensor(sorted({stop_ids} if isinstance(stop_ids, int) else set(stop_ids)),
+                        device=seqs.device)
+    return [bool(torch.isin(row[plen:], stop).any()) for row in seqs]
+
+
 def completion_mask(G: int, T: int, plen: int, lengths: Sequence[int],
                     device=None) -> torch.Tensor:
     """mask[i, plen-1 : L_i-1] = 1.
@@ -81,18 +90,19 @@ def completion_mask(G: int, T: int, plen: int, lengths: Sequence[int],
 
 
 def per_token_logps(policy, seqs: torch.Tensor, use_adapter: bool = True, chunk: int = 1,
-                    requires_grad: bool = False) -> torch.Tensor:
+                    requires_grad: bool = False, with_entropy: bool = False):
     """log p(x[t+1] | x[<=t]) at every position, shape [B, T-1].
 
     Chunked because the memory hog is the logits, not the weights: [G, T,
     152k vocab] in fp32 would not fit a T4. ``use_adapter=False`` scores with
     the REFERENCE policy via ``policy.use_base()`` (explicit tensor swap,
-    re-enterable).
+    re-enterable). ``with_entropy=True`` also returns the entropy of the
+    next-token distribution at every position (same shape), from the same pass.
     """
     grad_ctx = torch.enable_grad() if requires_grad else torch.no_grad()
     state_ctx = nullcontext() if use_adapter else policy.use_base()
     pad_id = policy.tokenizer.pad_token_id if policy.tokenizer is not None else -1
-    outs = []
+    outs, ents = [], []
     with state_ctx:
         for i in range(0, seqs.shape[0], chunk):
             b = seqs[i:i + chunk]
@@ -101,4 +111,7 @@ def per_token_logps(policy, seqs: torch.Tensor, use_adapter: bool = True, chunk:
                 logits = policy.model(b, attention_mask=attn).logits[:, :-1]
                 lp = torch.log_softmax(logits.float(), dim=-1)
                 outs.append(lp.gather(2, b[:, 1:].unsqueeze(-1)).squeeze(-1))
-    return torch.cat(outs, 0)
+                if with_entropy:
+                    ents.append(-(lp.exp() * lp).sum(-1).detach())
+    logps = torch.cat(outs, 0)
+    return (logps, torch.cat(ents, 0)) if with_entropy else logps

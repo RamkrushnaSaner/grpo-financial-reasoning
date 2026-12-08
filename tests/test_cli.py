@@ -45,6 +45,11 @@ def test_run_writes_every_artifact(tmp_path):
     manifest = json.loads((run / "manifest.json").read_text())
     assert manifest["fingerprints"]["training"] == json.loads(
         (run / "train.json").read_text())["fingerprint"]
+    # provenance: what the run ran on, which weights, how long each stage took
+    assert manifest["hardware"]["device"] and "cuda" in manifest["hardware"]
+    assert manifest["model"]["param_dtypes"] and manifest["model"]["trainable_params"] > 0
+    assert {"before", "train", "after", "probes"} <= set(manifest["stage_seconds"])
+    assert "peak_memory_gb" in manifest
     after = json.loads((run / "eval_after.json").read_text())
     assert len(after["records"]) == after["n"]
 

@@ -188,3 +188,11 @@ def test_evaluation_generates_with_its_own_decoding(policy, cfg):
     assert greedy["max_new_tokens"] == sampled["max_new_tokens"] == 5
     assert greedy["do_sample"] is False and greedy["repetition_penalty"] == 1.0
     assert sampled["do_sample"] is True and sampled["top_k"] == 0 and sampled["top_p"] == 1.0
+
+
+def test_model_revision_is_part_of_the_evaluation_fingerprint(cfg):
+    """An unpinned name can resolve to new weights; a pinned revision must key caches."""
+    from grpo.config import fingerprint_of
+    from grpo.experiment import EVAL_KEYS
+    assert fingerprint_of(cfg.with_overrides({"model.revision": "abc123"}), EVAL_KEYS) != \
+        fingerprint_of(cfg, EVAL_KEYS)

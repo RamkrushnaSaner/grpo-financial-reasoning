@@ -192,3 +192,25 @@ def test_first_update_starts_at_the_reference(policy, tmp_path):
     assert s["first_update_kl"] is not None and s["first_update_kl"] < 1e-6
     assert s["nonfinite_steps"] == 0
     assert not any("did not start at the reference" in m for m in msgs)
+
+
+# ---------------------------------------------------------------- telemetry
+def test_step_reports_truncation_and_entropy(policy, cfg):
+    torch.manual_seed(3)
+    res = _step(policy, cfg, _length_reward())
+    assert len(res.truncated) == cfg.algorithm.group_size
+    budget = cfg.sampling.max_new_tokens
+    assert all(L == budget for L, t in zip(res.completion_lengths, res.truncated, strict=True)
+               if t)
+    assert res.entropy is not None and 0.0 < res.entropy <= np.log(20) + 1e-6
+
+
+def test_training_logs_truncation_entropy_and_all_wrong_groups(policy, cfg, tmp_path):
+    result = train(policy, TASK, cfg, tmp_path / "run", log=lambda *a: None)
+    first = read_metrics(tmp_path / "run" / "metrics.jsonl")[0]
+    for key in ("all_wrong", "trunc_rate", "entropy", "nonfinite"):
+        assert key in first, key
+    assert 0.0 <= first["trunc_rate"] <= 1.0 and first["all_wrong"] in (0.0, 1.0)
+    for key in ("all_wrong_first", "all_wrong_last", "trunc_rate_mean", "entropy_first",
+                "entropy_last", "nonfinite_steps", "first_update_kl"):
+        assert key in result["summary"], key

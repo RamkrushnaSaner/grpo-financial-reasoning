@@ -29,6 +29,15 @@ settings.
 - The run summary records `first_update_kl`, which must be 0 because the
   adapter is untouched before the first update; a warning is logged if not.
 
+**Telemetry and provenance**
+- Each training step logs the share of answers cut off at `max_new_tokens`
+  (`trunc_rate`), the mean next-token entropy over answer tokens (`entropy`)
+  and whether the group had no correct answer (`all_wrong`); `curves.png`
+  plots all three.
+- `model.revision` pins a Hugging Face commit; it is part of the evaluation
+  fingerprint. `manifest.json` now records the hardware, the model commit and
+  parameter dtypes actually loaded, the time per stage and peak GPU memory.
+
 ## 2.0.0 — modular architecture
 
 The GRPO update is unchanged: on identical inputs the refactored step reproduces

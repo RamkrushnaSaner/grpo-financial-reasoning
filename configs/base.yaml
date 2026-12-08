@@ -15,6 +15,8 @@ experiment:
 model:
   loader: hf_lora             # hf_lora (Hugging Face + peft) | tiny (CPU stand-in, tests only)
   name: Qwen/Qwen2.5-0.5B-Instruct
+  revision: null              # pin a Hugging Face commit hash for exact reproduction; null loads
+                              # the latest (manifest.json records the commit actually loaded)
   load_in_4bit: true          # NF4 base weights (QLoRA); needs bitsandbytes and a GPU
   lora_r: 16
   lora_alpha: 32

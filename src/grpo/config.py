@@ -61,6 +61,8 @@ class ExperimentConfig:
 class ModelConfig:
     loader: str = "hf_lora"           # registered model loader: hf_lora | tiny (CPU stand-in)
     name: str = "Qwen/Qwen2.5-0.5B-Instruct"
+    revision: Optional[str] = None    # Hugging Face commit to load; None = the latest. The run
+                                      # manifest records the commit actually loaded either way
     load_in_4bit: bool = True         # NF4 base weights (QLoRA); False loads fp16/fp32
     lora_r: int = 16
     lora_alpha: int = 32

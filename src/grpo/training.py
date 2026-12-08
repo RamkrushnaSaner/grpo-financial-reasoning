@@ -51,6 +51,9 @@ def rollout_telemetry(task, res: StepResult, sample: dict, reward: CompositeRewa
     g = len(res.texts)
     return dict(
         exact_rate=float(np.mean(exact)),
+        all_wrong=float(n_correct == 0),       # no correct answer: no correctness signal
+        trunc_rate=float(np.mean(res.truncated)) if res.truncated else 0.0,
+        entropy=res.entropy,
         format_rate=float(np.mean([task.follows_format(t) for t in res.texts])),
         partial_mass=partial_mass(task, res.texts, sample, cfg.evaluation.telemetry_lam,
                                   cfg.evaluation.telemetry_kappa),
@@ -77,6 +80,11 @@ def summarize_history(hist: Dict[str, list], window: int) -> Dict[str, float]:
         format_first=window_mean(hist["format_rate"], True, window),
         format_last=window_mean(hist["format_rate"], False, window),
         kl_last=window_mean(hist["kl"], False, window),
+        all_wrong_first=window_mean(hist["all_wrong"], True, window),
+        all_wrong_last=window_mean(hist["all_wrong"], False, window),
+        trunc_rate_mean=float(np.mean(hist["trunc_rate"])),
+        entropy_first=window_mean(hist["entropy"], True, window),
+        entropy_last=window_mean(hist["entropy"], False, window),
         clip_frac_mean=float(np.mean(hist["clip_frac"])),
         ratio_dev_max=float(np.max(hist["ratio_dev"])),
     )
@@ -153,6 +161,9 @@ def train(policy, task, cfg, run_dir, log=None) -> dict:
             log(f"  step {step + 1:3d} | exact {np.mean(hist['exact_rate'][s]):.3f} | "
                 f"pass@G {np.mean(hist['pass_at_g'][s]):.3f} | "
                 f"fmt {np.mean(hist['format_rate'][s]):.3f} | "
+                f"all-wrong {np.mean(hist['all_wrong'][s]):.0%} | "
+                f"trunc {np.mean(hist['trunc_rate'][s]):.0%} | "
+                f"H {window_mean(hist['entropy'][s], False, w):.2f} | "
                 f"skip {np.mean(hist['skipped'][s]):.0%} | "
                 f"KL {np.mean(hist['kl'][s]):.4f} | clip {np.mean(hist['clip_frac'][s]):.4f} | "
                 f"|rho-1| {np.max(hist['ratio_dev'][s]):.1e} | {(time.time() - t0) / 60:.1f}m")

@@ -141,9 +141,15 @@ def plot_training(history: dict, path: str, group_size: int) -> None:
               ("pass_at_g", f"pass@{group_size} (sampled)", "#16a085"),
               ("format_rate", "Format compliance", "#2e9e5b"),
               ("skipped", "Degenerate-group rate", "#7f8c8d"),
-              ("kl", "KL from reference", "#8e44ad")]
-    fig, axes = plt.subplots(1, 5, figsize=(23, 3.8))
-    for ax, (key, title, color) in zip(axes, panels, strict=True):
+              ("kl", "KL from reference", "#8e44ad"),
+              ("all_wrong", "All-wrong-group rate", "#d35400"),
+              ("trunc_rate", "Truncated answers", "#2c3e50"),
+              ("entropy", "Entropy (answer tokens)", "#2980b9")]
+    panels = [p for p in panels if p[0] in history]
+    fig, axes = plt.subplots(2, 4, figsize=(19, 7.2))
+    for ax in axes.flat[len(panels):]:
+        ax.axis("off")
+    for ax, (key, title, color) in zip(axes.flat, panels, strict=False):
         ax.plot(smooth(history[key]), color=color, lw=2)
         ax.set_title(title, fontweight="bold")
         ax.set_xlabel(f"GRPO step ({w}-step moving average)")

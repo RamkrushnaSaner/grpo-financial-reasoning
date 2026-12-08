@@ -164,9 +164,9 @@ component and runs it through the real code (`test_custom_component_plugs_in_by_
 | file | contents |
 |---|---|
 | `config.yaml` | the fully resolved config |
-| `manifest.json` | fingerprints, library versions, git commit, command, time |
+| `manifest.json` | fingerprints, library versions, git commit, command, time, hardware, model commit and dtypes, time per stage, peak GPU memory |
 | `run.log` | the log |
-| `metrics.jsonl` | one record per training step (loss, grad norm, KL, clip, rewards, telemetry) |
+| `metrics.jsonl` | one record per training step (loss, grad norm, KL, clip, rewards, truncation, entropy, all-wrong groups, non-finite updates, telemetry) |
 | `train.json` | history, summary, training fingerprint |
 | `adapter.pt` | trained LoRA tensors |
 | `eval_after.json` | held-out evaluation of the trained policy, with per-question records |

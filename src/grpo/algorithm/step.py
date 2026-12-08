@@ -20,7 +20,7 @@ import torch
 
 from .advantages import ADVANTAGES
 from .losses import LOSSES
-from .rollout import completion_mask, generate_group, per_token_logps, true_lengths
+from .rollout import completion_mask, generate_group, per_token_logps, stopped, true_lengths
 
 
 @dataclass
@@ -32,10 +32,13 @@ class StepResult:
                                         # mu=1 without dropout; > 0 means the identity broke
     grad_norm: Optional[float] = None   # pre-clipping gradient norm of the last inner epoch
     nonfinite: bool = False             # the loss or gradient was NaN/inf: no update was applied
+    entropy: Optional[float] = None     # mean next-token entropy over answer tokens under the
+                                        # rollout policy; None for skipped (unscored) groups
     texts: List[str] = field(default_factory=list)
     rewards: List[float] = field(default_factory=list)
     breakdown: List[Dict[str, float]] = field(default_factory=list)
     completion_lengths: List[int] = field(default_factory=list)
+    truncated: List[bool] = field(default_factory=list)   # cut off at max_new_tokens
 
     @property
     def skipped(self) -> bool:
@@ -51,13 +54,15 @@ def grpo_step(policy, prompt_ids: torch.Tensor, sample: dict, reward, optimizer,
     loss_fn = LOSSES.get(algo.loss)
 
     seqs, plen = generate_group(policy, prompt_ids, algo.group_size, cfg.sampling)    # 1
-    lengths = true_lengths(seqs, plen, policy.stop_token_ids())
+    stop_ids = policy.stop_token_ids()
+    lengths = true_lengths(seqs, plen, stop_ids)
     texts = [policy.tokenizer.decode(seqs[i, plen:lengths[i]], skip_special_tokens=True)
              for i in range(algo.group_size)]
 
     totals, rows = reward.score_group(texts, sample)                                   # 2
     result = StepResult(loss=None, texts=texts, rewards=totals, breakdown=rows,
-                        completion_lengths=[L - plen for L in lengths])
+                        completion_lengths=[L - plen for L in lengths],
+                        truncated=[not s for s in stopped(seqs, plen, stop_ids)])
 
     adv = advantage_fn(torch.tensor(totals, device=policy.device, dtype=torch.float32))  # 3
     if adv is None:
@@ -65,7 +70,9 @@ def grpo_step(policy, prompt_ids: torch.Tensor, sample: dict, reward, optimizer,
 
     mask = completion_mask(algo.group_size, seqs.shape[1], plen, lengths, policy.device)  # 4
     logp_ref = per_token_logps(policy, seqs, use_adapter=False)                         # 5
-    logp_old = per_token_logps(policy, seqs, use_adapter=True).detach()
+    logp_old, entropy = per_token_logps(policy, seqs, use_adapter=True, with_entropy=True)
+    logp_old = logp_old.detach()
+    result.entropy = float(entropy[mask > 0].mean()) if mask.any() else None
 
     policy.model.train()
     for epoch in range(algo.mu):                                                        # 6

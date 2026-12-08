@@ -97,6 +97,8 @@ numbers; its provenance note lists them.
 | LoRA dropout 0.05 broke ρ = 1 | dropout 0 in every config except `run6.yaml` |
 | Reference-policy check ran in train mode, where dropout hides a broken reference | runs in eval mode |
 | No guard against a NaN/inf loss or gradient | update skipped and counted; run stops after `training.max_nonfinite_steps` |
+| No truncation, entropy or all-wrong-group telemetry | logged per step in `metrics.jsonl` and plotted in `curves.png` |
+| Model revision, hardware, dtypes and memory not recorded | `model.revision`; `manifest.json` records hardware, the model commit and dtypes loaded, time per stage and peak memory |
 
 ## Fixed in v2.0.0
 
