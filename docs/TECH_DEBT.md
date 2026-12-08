@@ -58,9 +58,8 @@ can be registered in `grpo/algorithm/losses.py` and selected with
 **B4. Every token gets the same advantage.** Shared arithmetic errors (probe A3)
 never discriminate within a group, so GRPO has no signal to fix them.
 
-**B5. LoRA dropout 0.05 in the base config** breaks ρ = 1 at μ = 1 (clip
-fraction 0.0038). Kept because it is the Run 6 method; `gated.yaml` uses 0.
-Decide the default once A3 is resolved.
+**B5. LoRA dropout** broke ρ = 1 at μ = 1 (clip fraction 0.0038). **Fixed in
+2.1:** every config uses 0 except `run6.yaml`, which reproduces Run 6.
 
 **B6. No abstention.** Every training question is answerable, so "cannot
 determine" always gets the lowest reward in its group (probe D1 fabricated a
@@ -88,6 +87,16 @@ adapter (`save_pretrained`).
 
 **C6. `docs/LEARNING_NOTES.md` predates Run 6** and quotes some superseded
 numbers; its provenance note lists them.
+
+## Fixed in 2.1 (unreleased)
+
+| issue | fix |
+|---|---|
+| Rollouts inherited the model's own top-k and repetition penalty (off-policy) | every decoding setting explicit; `sampling.inherit_model_defaults` reproduces the old call |
+| Evaluation decoded with training's sampling settings | `evaluation.decoding` |
+| LoRA dropout 0.05 broke ρ = 1 | dropout 0 in every config except `run6.yaml` |
+| Reference-policy check ran in train mode, where dropout hides a broken reference | runs in eval mode |
+| No guard against a NaN/inf loss or gradient | update skipped and counted; run stops after `training.max_nonfinite_steps` |
 
 ## Fixed in v2.0.0
 

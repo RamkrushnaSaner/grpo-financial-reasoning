@@ -33,6 +33,10 @@ TRAINING_SECTIONS = ("experiment.seed", "model", "task", "reward", "algorithm", 
                      "training", "evaluation.telemetry_lam", "evaluation.telemetry_kappa")
 
 
+# Before the first update the adapter is pristine, so policy == reference and KL == 0.
+FIRST_UPDATE_KL_TOL = 1e-4
+
+
 def training_fingerprint(cfg) -> str:
     return fingerprint_of(cfg, TRAINING_SECTIONS)
 
@@ -61,9 +65,13 @@ def rollout_telemetry(task, res: StepResult, sample: dict, reward: CompositeRewa
 
 
 def summarize_history(hist: Dict[str, list], window: int) -> Dict[str, float]:
+    updated = [kl for kl, s, nf in zip(hist["kl"], hist["skipped"], hist["nonfinite"], strict=True)
+               if not (s or nf)]
     return dict(
         steps=len(hist["skipped"]),
         degenerate_rate=float(np.mean(hist["skipped"])),
+        nonfinite_steps=int(sum(hist["nonfinite"])),
+        first_update_kl=float(updated[0]) if updated else None,
         exact_first=window_mean(hist["exact_rate"], True, window),
         exact_last=window_mean(hist["exact_rate"], False, window),
         format_first=window_mean(hist["format_rate"], True, window),
@@ -108,13 +116,15 @@ def train(policy, task, cfg, run_dir, log=None) -> dict:
     steps = cfg.training.steps
 
     hist, samples = defaultdict(list), {}
+    n_updates = 0
     t0 = time.time()
     for step, qi in enumerate(task.schedule(steps, cfg.training.schedule_seed)):
         sample = task[qi]
         prompt_ids = build_prompt_ids(policy, task.messages(sample))
         res = grpo_step(policy, prompt_ids, sample, reward, optimizer, cfg)
         tel = rollout_telemetry(task, res, sample, reward, cfg)
-        record = dict(step=step + 1, question=qi, skipped=float(res.skipped), loss=res.loss,
+        record = dict(step=step + 1, question=qi, skipped=float(res.skipped),
+                      nonfinite=float(res.nonfinite), loss=res.loss,
                       grad_norm=res.grad_norm, kl=res.kl, clip_frac=res.clip_frac,
                       ratio_dev=res.ratio_dev, **{k: v for k, v in tel.items() if k != "comp_var"},
                       **{f"var_{k}": v for k, v in tel["comp_var"].items()})
@@ -122,6 +132,20 @@ def train(policy, task, cfg, run_dir, log=None) -> dict:
         for k, v in record.items():
             if k not in ("step", "question"):
                 hist[k].append(v)
+        if res.nonfinite:
+            n_bad = int(sum(hist["nonfinite"]))
+            log(f"WARNING step {step + 1}: non-finite loss or gradient, update skipped "
+                f"({n_bad} so far)")
+            if n_bad > cfg.training.max_nonfinite_steps:
+                raise RuntimeError(f"training stopped: {n_bad} non-finite updates (limit "
+                                   f"{cfg.training.max_nonfinite_steps}); see {metrics.path}")
+        if not (res.skipped or res.nonfinite):
+            n_updates += 1
+            if n_updates == 1 and res.kl > FIRST_UPDATE_KL_TOL:
+                # The adapter is untouched before the first update (LoRA B = 0), so policy
+                # and reference are the same model and the KL must be zero up to float noise.
+                log(f"WARNING first update: KL {res.kl:.2e} > {FIRST_UPDATE_KL_TOL:g}; the "
+                    f"policy did not start at the reference model")
         if step in (0, steps // 2, steps - 1):
             samples[str(step)] = res.texts[0]
         if (step + 1) % w == 0:

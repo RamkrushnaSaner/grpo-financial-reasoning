@@ -8,6 +8,9 @@
 # Same method as base.yaml otherwise.
 extends: base.yaml
 
+model:
+  lora_dropout: 0.05
+
 task:
   version: 1
 

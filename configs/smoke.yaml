@@ -2,9 +2,6 @@
 # numbers are meaningless. Run this before any long job.
 extends: base.yaml
 
-model:
-  lora_dropout: 0.0
-
 sampling:
   max_new_tokens: 96
 

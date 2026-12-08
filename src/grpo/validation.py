@@ -143,11 +143,20 @@ def validate_math(epsilon: float = 0.2, verbose: bool = True) -> Dict:
 def validate_reference_policy(policy, input_ids: torch.Tensor, verbose: bool = True) -> Dict:
     """Test 7. If the reference path returned the POLICY's log-probs, KL would be
     identically zero: training would run, curves would look healthy, and the beta
-    leash would do nothing. This is the only test that catches it."""
+    leash would do nothing. This is the only test that catches it.
+
+    Runs in eval mode. In train mode, LoRA dropout makes two passes of the SAME
+    weights differ at random, so a reference that silently returned the policy
+    would still look different and pass."""
     trained = policy.is_trained()
     mag_before = policy.adapter_magnitude()
-    lp_pol = per_token_logps(policy, input_ids, use_adapter=True)
-    lp_ref = per_token_logps(policy, input_ids, use_adapter=False)
+    was_training = policy.model.training
+    policy.model.eval()
+    try:
+        lp_pol = per_token_logps(policy, input_ids, use_adapter=True)
+        lp_ref = per_token_logps(policy, input_ids, use_adapter=False)
+    finally:
+        policy.model.train(was_training)
     diff = float((lp_pol - lp_ref).abs().mean())
     dlt = lp_ref - lp_pol
     kl = float((torch.exp(dlt) - dlt - 1).mean())

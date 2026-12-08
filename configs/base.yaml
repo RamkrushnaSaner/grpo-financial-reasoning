@@ -1,7 +1,8 @@
 # Base configuration: every setting, with the values used for new experiments.
 #
-# It is the Run 6 method (same model, reward, GRPO settings and schedule) on the
-# corrected dataset (task.version 2). To reproduce the reported run exactly, use
+# It is the Run 6 method (same model, reward, GRPO settings and schedule) with the
+# corrections made since: dataset version 2, on-policy sampling, evaluation with its
+# own decoding, and LoRA dropout 0. To reproduce the reported run, use
 # configs/run6.yaml. Other configs extend this file and list only what differs.
 #
 # Run directory: <experiment.output_dir>/<experiment.name>/ ; the name defaults
@@ -17,8 +18,9 @@ model:
   load_in_4bit: true          # NF4 base weights (QLoRA); needs bitsandbytes and a GPU
   lora_r: 16
   lora_alpha: 32
-  lora_dropout: 0.05          # Run 6 value. > 0 breaks rho == 1 at mu = 1 (clip fraction
-                              # 0.0038 observed where the math predicts 0); see gated.yaml
+  lora_dropout: 0.0           # > 0 breaks rho == 1 at mu = 1: old log-probs are scored
+                              # without dropout, new ones with it (Run 6 used 0.05 and logged
+                              # a clip fraction of 0.0038 where the math predicts 0)
   target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
 
 task:
@@ -61,6 +63,8 @@ training:
   grad_clip: 1.0
   schedule_seed: 1234         # fixed question order shared by every run
   window: 15                  # log interval and trend window
+  max_nonfinite_steps: 3      # a NaN/inf loss or gradient skips the update; more than this
+                              # many such steps stops the run
 
 evaluation:
   n: 60                       # held-out questions, greedy decoding

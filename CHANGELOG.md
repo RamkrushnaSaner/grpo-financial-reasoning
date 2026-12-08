@@ -18,6 +18,17 @@ settings.
   longer changes the evaluation (or its cached baselines). Base-model numbers
   under `base.yaml` will differ from Run 6's for this reason.
 
+**Safety**
+- LoRA dropout is 0 in every config except `run6.yaml`, so ρ = 1 holds exactly
+  at μ = 1 (Run 6 logged a clip fraction of 0.0038 where the math gives 0).
+- The reference-policy check runs in eval mode. In train mode, dropout made a
+  reference that silently returned the policy look different, so it passed.
+- A NaN/inf loss or gradient skips the update instead of writing NaN into the
+  adapter; the step is logged as `nonfinite`, and the run stops after
+  `training.max_nonfinite_steps` (3) such steps.
+- The run summary records `first_update_kl`, which must be 0 because the
+  adapter is untouched before the first update; a warning is logged if not.
+
 ## 2.0.0 — modular architecture
 
 The GRPO update is unchanged: on identical inputs the refactored step reproduces

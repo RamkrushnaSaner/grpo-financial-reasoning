@@ -64,7 +64,7 @@ class ModelConfig:
     load_in_4bit: bool = True         # NF4 base weights (QLoRA); False loads fp16/fp32
     lora_r: int = 16
     lora_alpha: int = 32
-    lora_dropout: float = 0.05        # > 0 breaks rho == 1 at mu = 1 (see docs/LESSONS.md)
+    lora_dropout: float = 0.0         # > 0 breaks rho == 1 at mu = 1 (see docs/LESSONS.md)
     target_modules: Tuple[str, ...] = ("q_proj", "k_proj", "v_proj", "o_proj",
                                        "gate_proj", "up_proj", "down_proj")
 
@@ -166,11 +166,14 @@ class TrainingConfig:
     grad_clip: float = 1.0
     schedule_seed: int = 1234         # fixed question order shared by every run (paired runs)
     window: int = 15                  # log interval and window for trend summaries
+    max_nonfinite_steps: int = 3      # NaN/inf loss or gradient: the update is skipped; the run
+                                      # stops once more than this many steps were skipped so
 
     def __post_init__(self) -> None:
         _require(self.steps >= 1, "training.steps must be >= 1")
         _require(self.lr > 0.0, "training.lr must be > 0")
         _require(self.window >= 1, "training.window must be >= 1")
+        _require(self.max_nonfinite_steps >= 0, "training.max_nonfinite_steps must be >= 0")
 
 
 @dataclass(frozen=True)

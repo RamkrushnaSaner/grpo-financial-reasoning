@@ -31,6 +31,7 @@ class StepResult:
     ratio_dev: float = 0.0              # max |rho - 1| at the first inner epoch: exactly 0 at
                                         # mu=1 without dropout; > 0 means the identity broke
     grad_norm: Optional[float] = None   # pre-clipping gradient norm of the last inner epoch
+    nonfinite: bool = False             # the loss or gradient was NaN/inf: no update was applied
     texts: List[str] = field(default_factory=list)
     rewards: List[float] = field(default_factory=list)
     breakdown: List[Dict[str, float]] = field(default_factory=list)
@@ -38,7 +39,8 @@ class StepResult:
 
     @property
     def skipped(self) -> bool:
-        return self.loss is None
+        """The group carried no signal (all rewards equal), so no update was attempted."""
+        return self.loss is None and not self.nonfinite
 
 
 def grpo_step(policy, prompt_ids: torch.Tensor, sample: dict, reward, optimizer,
@@ -77,9 +79,22 @@ def grpo_step(policy, prompt_ids: torch.Tensor, sample: dict, reward, optimizer,
         loss, result.kl, result.clip_frac = loss_fn(logp_new, logp_old, logp_ref, adv, mask,
                                                     epsilon=algo.epsilon, beta=algo.beta)
         optimizer.zero_grad()
+        if not torch.isfinite(loss):
+            return _nonfinite(result, optimizer)
         loss.backward()
         result.grad_norm = float(torch.nn.utils.clip_grad_norm_(
             policy.trainable_parameters(), cfg.training.grad_clip))
+        if not torch.isfinite(torch.tensor(result.grad_norm)):
+            return _nonfinite(result, optimizer)
         optimizer.step()
         result.loss = loss.item()
+    return result
+
+
+def _nonfinite(result: StepResult, optimizer) -> StepResult:
+    """A NaN/inf loss or gradient: apply no update. One such step would otherwise
+    write NaN into every adapter weight, and every later step and the saved adapter
+    would be silently meaningless. The caller counts these and stops the run."""
+    optimizer.zero_grad()
+    result.loss, result.nonfinite = None, True
     return result

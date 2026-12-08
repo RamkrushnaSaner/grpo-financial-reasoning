@@ -130,9 +130,9 @@ Every setting is in [`configs/base.yaml`](configs/base.yaml) with a comment. Oth
 
 | config | purpose |
 |---|---|
-| `base.yaml` | the Run 6 method on the corrected dataset (version 2); the starting point for new experiments |
-| `run6.yaml` | reproduces the reported run, including its known issues (dataset version 1) |
-| `gated.yaml` | `correct_gated` + `lora_dropout: 0.0`; not yet validated |
+| `base.yaml` | the Run 6 method with every correction since: dataset version 2, on-policy sampling, evaluation's own decoding, LoRA dropout 0; the starting point for new experiments |
+| `run6.yaml` | reproduces the reported run, including its known issues (dataset version 1, inherited decoding defaults, LoRA dropout 0.05) |
+| `gated.yaml` | `base.yaml` with `correct_gated` (no parser fallback); not yet validated |
 | `smoke.yaml` | ~5-minute GPU check of every stage |
 | `cpu_smoke.yaml` | seconds on any CPU with the tiny model; used by `make check` and CI |
 | `ablations/*.yaml` | binary reward, no format reward, λ = 0.6 violation |
@@ -216,8 +216,10 @@ The same pattern covers tasks (`grpo.data.TASKS`), reward components (`grpo.rewa
 | stop detection uses only the tokenizer's EOS | `test_step_ends_answers_on_every_stop_token` |
 | rollouts inherit the model's own sampling defaults (off-policy) | `test_decoding_kwargs_switch_every_filter_off_explicitly` |
 | evaluation decodes with training's sampling settings | `test_evaluation_generates_with_its_own_decoding` |
+| reference check runs in train mode (dropout hides a broken reference) | `test_reference_check_runs_in_eval_mode_so_dropout_cannot_hide_a_broken_reference` |
+| NaN/inf guard removed (a bad update writes NaN into the adapter) | `test_nonfinite_loss_applies_no_update` |
 
-20 of 20 mutations make the suite fail (`make mutation` reruns the check). The golden test (`test_update_matches_the_original_implementation`) additionally catches every mutation of the update itself, on both AVX-512 and generic CPU kernels.
+22 of 22 mutations make the suite fail (`make mutation` reruns the check). The golden test (`test_update_matches_the_original_implementation`) additionally catches every mutation of the update itself, on both AVX-512 and generic CPU kernels.
 
 ---
 

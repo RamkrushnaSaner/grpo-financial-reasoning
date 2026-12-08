@@ -22,6 +22,7 @@ def test_every_shipped_config_loads(path):
 
 # What run6.yaml must change to reproduce Run 6; everything else equals base.yaml.
 RUN6_DIFFERENCES = {("task", "version"): (2, 1),
+                    ("model", "lora_dropout"): (0.0, 0.05),
                     ("sampling", "top_p"): (1.0, 0.95),
                     ("sampling", "inherit_model_defaults"): (False, True),
                     ("evaluation", "decoding"): ("on-policy", "legacy")}
@@ -63,6 +64,13 @@ def test_run6_matches_the_reported_run_settings():
 def test_gated_fixes_both_known_issues():
     c = load_config(ROOT / "configs/gated.yaml")
     assert c.reward.components[0].name == "correct_gated" and c.model.lora_dropout == 0.0
+
+
+def test_new_experiments_keep_rho_exactly_one():
+    """LoRA dropout > 0 breaks rho == 1 at mu = 1; only the Run 6 reproduction keeps it."""
+    for path in CONFIGS:
+        c = load_config(path)
+        assert c.model.lora_dropout == (0.05 if path.name == "run6.yaml" else 0.0), path.name
 
 
 def test_extends_merges_sections_and_replaces_lists(tmp_path):

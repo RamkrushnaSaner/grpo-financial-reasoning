@@ -70,6 +70,16 @@ MUTATIONS = [
     ("evaluation decodes with training's sampling", "src/grpo/evaluation/heldout.py",
      "tok, dec = policy.tokenizer, cfg.evaluation.decoding",
      "tok, dec = policy.tokenizer, cfg.sampling"),
+    ("reference check runs in train mode", "src/grpo/validation.py",
+     "    policy.model.eval()\n    try:\n        lp_pol", "    try:\n        lp_pol"),
+    ("NaN/inf guard removed", "src/grpo/algorithm/step.py",
+     "        if not torch.isfinite(loss):\n            return _nonfinite(result, optimizer)\n"
+     "        loss.backward()\n        result.grad_norm = float(torch.nn.utils.clip_grad_norm_(\n"
+     "            policy.trainable_parameters(), cfg.training.grad_clip))\n"
+     "        if not torch.isfinite(torch.tensor(result.grad_norm)):\n"
+     "            return _nonfinite(result, optimizer)\n",
+     "        loss.backward()\n        result.grad_norm = float(torch.nn.utils.clip_grad_norm_(\n"
+     "            policy.trainable_parameters(), cfg.training.grad_clip))\n"),
     ("stop detection uses only the tokenizer EOS", "src/grpo/algorithm/step.py",
      "true_lengths(seqs, plen, policy.stop_token_ids())",
      "true_lengths(seqs, plen, policy.tokenizer.eos_token_id)"),
