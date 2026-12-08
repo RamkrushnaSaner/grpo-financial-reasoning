@@ -14,18 +14,16 @@ from typing import Callable, List, Optional
 import numpy as np
 import torch
 
-from ..algorithm import build_prompt_ids
+from ..algorithm import build_prompt_ids, decoding_kwargs
 from ..stats import pass_at_k
 from ..utils import set_seed
 
 
-def _generate(policy, pids, max_new_tokens, greedy, sampling, n=1):
-    kw = dict(max_new_tokens=max_new_tokens, pad_token_id=policy.tokenizer.pad_token_id)
-    if greedy:
-        kw["do_sample"] = False
-    else:
-        kw.update(do_sample=True, temperature=sampling.temperature, top_p=sampling.top_p,
-                  num_return_sequences=n)
+def _generate(policy, pids, max_new_tokens, greedy, decoding, n=1):
+    kw = decoding_kwargs(decoding, sample=not greedy)
+    kw.update(max_new_tokens=max_new_tokens, pad_token_id=policy.tokenizer.pad_token_id)
+    if not greedy:
+        kw["num_return_sequences"] = n
     with torch.no_grad():
         return policy.model.generate(pids, **kw)
 
@@ -35,7 +33,8 @@ def ask_both(policy, task, sample: dict, cfg, reward=None, greedy: bool = True,
     """Run one question through BASE and TRAINED. ``reward`` (optional) is the
     training reward, shown per answer when the question has a ground truth."""
     trained = policy.snapshot()
-    mnt = max_new_tokens or sample.get("max_new_tokens") or cfg.sampling.max_new_tokens
+    dec = cfg.evaluation.decoding
+    mnt = max_new_tokens or sample.get("max_new_tokens") or dec.max_new_tokens
     pids = build_prompt_ids(policy, task.messages(sample))
     plen = pids.shape[1]
     has_gt = sample.get("answer") is not None
@@ -47,7 +46,7 @@ def ask_both(policy, task, sample: dict, cfg, reward=None, greedy: bool = True,
             policy.model.eval()
             set_seed(seed)
             t0 = time.perf_counter()
-            gen = _generate(policy, pids, mnt, greedy, cfg.sampling)
+            gen = _generate(policy, pids, mnt, greedy, dec)
             sec = time.perf_counter() - t0
             text = tok.decode(gen[0, plen:], skip_special_tokens=True)
             r = dict(text=text, tokens=int(gen.shape[1] - plen), sec=sec, pred=task.parse(text),
@@ -58,7 +57,7 @@ def ask_both(policy, task, sample: dict, cfg, reward=None, greedy: bool = True,
                     r["reward"], r["reward_parts"] = reward.score(text, sample)
             if n_samples:
                 set_seed(seed)
-                sm = _generate(policy, pids, mnt, False, cfg.sampling, n=n_samples)
+                sm = _generate(policy, pids, mnt, False, dec, n=n_samples)
                 texts = [tok.decode(sm[i, plen:], skip_special_tokens=True)
                          for i in range(n_samples)]
                 r["fmt_rate"] = float(np.mean([task.follows_format(t) for t in texts]))

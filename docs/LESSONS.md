@@ -26,8 +26,9 @@ Almost every failure in this project was **silent**: training ran, curves moved,
 | 17 | training cache keyed by run name only | a changed config with the same name silently reused the old adapter | training fingerprint stored in `train.json` |
 | 18 | pass@k sampling not seeded at the start of an evaluation | BEFORE and AFTER sampled numbers depended on how much randomness earlier (or cached) stages had used | `evaluate` seeds with `experiment.seed` |
 | 19 | stop detection used only the tokenizer's EOS id | an answer ending on a second stop token (which may equal the pad id) would be scored into its padding; not observed in Run 6, found by review | `Policy.stop_token_ids()` merges tokenizer and generation config |
+| 20 | rollouts and evaluation inherited the model's own sampling defaults | `generate` was called with temperature and top-p only; Hugging Face filled in the rest from Qwen2.5-Instruct's `generation_config` (top-k and a repetition penalty), so training sampled from a filtered distribution the loss never sees (off-policy) and "greedy" evaluation carried a repetition penalty. Nothing failed; the numbers simply came from a different procedure than the one documented | every decoding setting passed explicitly (`sampling`, `evaluation.decoding`); `inherit_model_defaults` reproduces the old calls |
 
-Bugs 13 and 14 were found while building the first repository; 15–19 during the v2.0.0 refactor.
+Bugs 13 and 14 were found while building the first repository; 15–19 during the v2.0.0 refactor; 20 in the post-release audit.
 
 ## Claims falsified by the project's own experiments
 

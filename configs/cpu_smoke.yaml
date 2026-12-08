@@ -19,3 +19,5 @@ training:
 evaluation:
   n: 3
   probes: true
+  decoding:
+    max_new_tokens: 10

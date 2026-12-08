@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from contextlib import nullcontext
-from typing import Iterable, List, Sequence, Tuple, Union
+from typing import Dict, Iterable, List, Sequence, Tuple, Union
 
 import torch
 
@@ -14,16 +14,39 @@ def build_prompt_ids(policy, messages: List[dict]) -> torch.Tensor:
     return policy.tokenizer(text, return_tensors="pt").input_ids.to(policy.device)
 
 
+def decoding_kwargs(decoding, *, sample: bool) -> Dict[str, object]:
+    """Keyword arguments for ``model.generate`` that fully determine decoding.
+
+    ``decoding`` is a ``SamplingConfig``. Every setting is passed explicitly:
+    Hugging Face fills in whatever a call leaves out from the model's own
+    ``generation_config`` (Qwen2.5-Instruct ships top-k and a repetition
+    penalty, which apply to greedy decoding too), so leaving a setting out is
+    not the same as switching it off. ``inherit_model_defaults`` reproduces the
+    calls made before v2.1 exactly: temperature and top-p only.
+    """
+    kw: Dict[str, object] = dict(max_new_tokens=decoding.max_new_tokens, do_sample=sample)
+    if decoding.inherit_model_defaults:
+        if sample:
+            kw.update(temperature=decoding.temperature, top_p=decoding.top_p)
+        return kw
+    kw["repetition_penalty"] = decoding.repetition_penalty
+    if sample:
+        kw.update(temperature=decoding.temperature, top_p=decoding.top_p, top_k=decoding.top_k)
+    return kw
+
+
 def generate_group(policy, prompt_ids: torch.Tensor, group_size: int,
                    sampling) -> Tuple[torch.Tensor, int]:
     """Sample the whole group in ONE batched call (generation is most of the
-    wall-clock). Sampling is the only source of variety within a group."""
+    wall-clock). Sampling is the only source of variety within a group, and with
+    the default ``sampling`` it draws from the policy's own distribution, which
+    the GRPO loss assumes (on-policy)."""
     policy.model.eval()
     with torch.no_grad():
         out = policy.model.generate(
-            prompt_ids, max_new_tokens=sampling.max_new_tokens, do_sample=True,
-            temperature=sampling.temperature, top_p=sampling.top_p,
-            num_return_sequences=group_size, pad_token_id=policy.tokenizer.pad_token_id)
+            prompt_ids, num_return_sequences=group_size,
+            pad_token_id=policy.tokenizer.pad_token_id,
+            **decoding_kwargs(sampling, sample=True))
     return out, prompt_ids.shape[1]
 
 

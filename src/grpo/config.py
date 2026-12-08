@@ -8,9 +8,9 @@ change to one block of YAML:
     task        which dataset/verifier, its version and split
     reward      the weighted reward components
     algorithm   GRPO settings: group size, advantage estimator, loss, clip, KL
-    sampling    rollout decoding (also used for pass@k)
+    sampling    rollout decoding for training (on-policy by default)
     training    steps, optimiser, question schedule
-    evaluation  held-out size, pass@k samples, telemetry constants, probes
+    evaluation  held-out size, pass@k samples, its own decoding, telemetry constants, probes
 
 A YAML file may start with ``extends: other.yaml`` and list only what differs.
 Overrides use dotted keys (``algorithm.mu=4``). Unknown keys are errors, so a
@@ -127,14 +127,36 @@ class AlgorithmConfig:
 
 @dataclass(frozen=True)
 class SamplingConfig:
-    temperature: float = 1.0          # rollout sampling: the only source of exploration
-    top_p: float = 0.95
-    max_new_tokens: int = 160         # also the evaluation budget
+    """How answers are decoded. The defaults sample from the policy exactly.
+
+    The GRPO loss scores answers with the policy's full, unfiltered probabilities,
+    so rollouts must come from that same distribution: temperature 1 and no
+    top-p, top-k or repetition-penalty filter. Every value is passed to
+    ``generate`` explicitly, because Hugging Face fills in whatever a call leaves
+    out from the model's own ``generation_config`` (Qwen2.5-Instruct ships top-k
+    and a repetition penalty), and an unset top-k falls back to the library
+    default of 50. ``inherit_model_defaults: true`` reproduces the calls made
+    before v2.1 (temperature and top-p only), for reproducing Run 6.
+    """
+    temperature: float = 1.0          # the only source of exploration
+    top_p: float = 1.0                # 1 = off
+    top_k: int = 0                    # 0 = off
+    repetition_penalty: float = 1.0   # 1 = off
+    inherit_model_defaults: bool = False
+    max_new_tokens: int = 160
 
     def __post_init__(self) -> None:
-        _require(self.temperature > 0.0, "sampling.temperature must be > 0")
-        _require(0.0 < self.top_p <= 1.0, "sampling.top_p must be in (0, 1]")
-        _require(self.max_new_tokens >= 1, "sampling.max_new_tokens must be >= 1")
+        _require(self.temperature > 0.0, "temperature must be > 0")
+        _require(0.0 < self.top_p <= 1.0, "top_p must be in (0, 1]")
+        _require(self.top_k >= 0, "top_k must be >= 0 (0 = off)")
+        _require(self.repetition_penalty > 0.0, "repetition_penalty must be > 0 (1 = off)")
+        _require(self.max_new_tokens >= 1, "max_new_tokens must be >= 1")
+
+    @property
+    def on_policy(self) -> bool:
+        """True iff sampling draws from the policy's own distribution."""
+        return (not self.inherit_model_defaults and self.temperature == 1.0
+                and self.top_p == 1.0 and self.top_k == 0 and self.repetition_penalty == 1.0)
 
 
 @dataclass(frozen=True)
@@ -155,6 +177,10 @@ class TrainingConfig:
 class EvaluationConfig:
     n: int = 60                       # held-out questions (greedy)
     k: int = 6                        # samples per question for pass@k; 0 disables
+    # Decoding for evaluation, independent of training's ``sampling`` so that changing
+    # how training explores never moves the yardstick. Greedy uses max_new_tokens and
+    # repetition_penalty; pass@k and the probes' samples use all of it.
+    decoding: SamplingConfig = field(default_factory=SamplingConfig)
     telemetry_lam: float = 0.3        # FIXED partial-credit measurement stick: never vary it
     telemetry_kappa: float = 0.2      # between runs that are compared
     probes: bool = True               # run the base-vs-trained question probe after training
@@ -258,6 +284,13 @@ def _build(cls: Any, data: Any, where: str) -> Any:
         return cls(**kwargs)
     except TypeError as e:                                     # e.g. a required field missing
         raise ConfigError(f"{where}: {e}") from None
+    except ConfigError as e:
+        # A section used in several places (SamplingConfig) reports bare field names;
+        # qualify them with where they were found ("evaluation.decoding.top_p ...").
+        msg, section = str(e), where.split(".", 1)[-1]
+        if where == "config" or msg.startswith(section.split(".")[0] + "."):
+            raise
+        raise ConfigError(f"{section}.{msg}") from None
 
 
 def from_dict(data: Mapping[str, Any]) -> Config:

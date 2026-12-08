@@ -2,8 +2,20 @@
 #   - task.version 1: 11 of the 60 held-out labels disagree with their own question
 #   - correct_graded with the parser fallback: format compliance fell 61.7% -> 20.0%
 #   - lora_dropout 0.05: rho != 1 at mu = 1
-# Same method as base.yaml; only the dataset version differs.
+#   - the pre-v2.1 generate calls: top_p 0.95 plus whatever the model's own
+#     generation_config adds (Qwen2.5-Instruct: top-k and a repetition penalty), in
+#     training and in evaluation; greedy evaluation inherits the repetition penalty
+# Same method as base.yaml otherwise.
 extends: base.yaml
 
 task:
   version: 1
+
+sampling:
+  top_p: 0.95
+  inherit_model_defaults: true
+
+evaluation:
+  decoding:
+    top_p: 0.95
+    inherit_model_defaults: true

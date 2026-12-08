@@ -5,6 +5,7 @@ from .losses import LOSSES, grpo_loss, k3_kl
 from .rollout import (
     build_prompt_ids,
     completion_mask,
+    decoding_kwargs,
     generate_group,
     per_token_logps,
     true_lengths,
@@ -12,5 +13,5 @@ from .rollout import (
 from .step import StepResult, grpo_step
 
 __all__ = ["ADVANTAGES", "LOSSES", "StepResult", "build_prompt_ids", "completion_mask",
-           "generate_group", "group_advantages", "grpo_loss", "grpo_step", "k3_kl",
-           "per_token_logps", "true_lengths"]
+           "decoding_kwargs", "generate_group", "group_advantages", "grpo_loss", "grpo_step",
+           "k3_kl", "per_token_logps", "true_lengths"]

@@ -8,7 +8,7 @@ $$\mathcal{J}(\theta)=\mathbb{E}\Big[\frac{1}{G}\sum_{i=1}^{G}\frac{1}{|o_i|}\su
 
 | term | meaning | implementation |
 |---|---|---|
-| $o_1..o_G$ | G sampled completions of one question | `grpo.algorithm.rollout.generate_group` (one batched call) |
+| $o_1..o_G$ | G completions of one question, sampled from $\pi_\theta$ itself (temperature 1, no top-p, top-k or repetition filter: on-policy) | `grpo.algorithm.rollout.generate_group` (one batched call; every decoding setting explicit, `decoding_kwargs`) |
 | $r_i$ | reward for completion i | `grpo.rewards.CompositeReward.score_group` (built from `reward.components`) |
 | $\hat A_i=(r_i-\bar r)/\sigma_r$ | group-relative advantage; `None` if σ≈0 | `grpo.algorithm.advantages.group_advantages` (registered as `group_std`) |
 | $\sum_t$ over completion tokens | score the model's own words only, positions `plen-1 .. L-2` | `grpo.algorithm.rollout.completion_mask`, `true_lengths` |

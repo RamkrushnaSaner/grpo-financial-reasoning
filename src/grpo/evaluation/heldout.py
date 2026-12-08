@@ -15,7 +15,7 @@ from typing import Callable, Optional
 import numpy as np
 import torch
 
-from ..algorithm import build_prompt_ids
+from ..algorithm import build_prompt_ids, decoding_kwargs
 from ..stats import pass_at_k
 from ..utils import set_seed
 
@@ -29,6 +29,8 @@ def evaluate(policy, task, cfg, *, n: Optional[int] = None, k: Optional[int] = N
     ``records``: one dict per question (index, subgroup, correct, format,
     tokens, text and, with k > 0, n_correct / pass@1 / pass@k).
 
+    Decoding comes from ``evaluation.decoding``, never from training's
+    ``sampling``, so changing how training explores cannot move the yardstick.
     Sampling for pass@k is seeded with ``experiment.seed`` at the start, so the
     sampled numbers do not depend on how much randomness was used before.
     """
@@ -38,7 +40,9 @@ def evaluate(policy, task, cfg, *, n: Optional[int] = None, k: Optional[int] = N
     if k:
         set_seed(cfg.experiment.seed)
     policy.model.eval()
-    tok, sp = policy.tokenizer, cfg.sampling
+    tok, dec = policy.tokenizer, cfg.evaluation.decoding
+    greedy_kw = decoding_kwargs(dec, sample=False)
+    sample_kw = decoding_kwargs(dec, sample=True)
     records = []
     t0 = time.perf_counter()
     for j, idx in enumerate(task.eval_indices(n)):
@@ -46,17 +50,15 @@ def evaluate(policy, task, cfg, *, n: Optional[int] = None, k: Optional[int] = N
         pids = build_prompt_ids(policy, task.messages(s))
         plen = pids.shape[1]
         with torch.no_grad():
-            out = policy.model.generate(pids, max_new_tokens=sp.max_new_tokens, do_sample=False,
-                                        pad_token_id=tok.pad_token_id)
+            out = policy.model.generate(pids, pad_token_id=tok.pad_token_id, **greedy_kw)
         text = tok.decode(out[0, plen:], skip_special_tokens=True)
         rec = dict(index=int(idx), subgroup=task.subgroup(s),
                    correct=bool(task.is_correct(text, s)), format=bool(task.follows_format(text)),
                    tokens=int(out.shape[1] - plen), text=text)
         if k:
             with torch.no_grad():
-                sm = policy.model.generate(pids, max_new_tokens=sp.max_new_tokens, do_sample=True,
-                                           temperature=sp.temperature, top_p=sp.top_p,
-                                           num_return_sequences=k, pad_token_id=tok.pad_token_id)
+                sm = policy.model.generate(pids, num_return_sequences=k,
+                                           pad_token_id=tok.pad_token_id, **sample_kw)
             c = int(sum(task.is_correct(tok.decode(sm[i, plen:], skip_special_tokens=True), s)
                         for i in range(k)))
             rec.update(n_correct=c, pass_at_1=pass_at_k(k, c, 1), pass_at_k=pass_at_k(k, c, k))

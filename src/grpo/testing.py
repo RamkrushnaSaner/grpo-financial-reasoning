@@ -62,7 +62,11 @@ class TinyLoRALM(nn.Module):
 
     @torch.no_grad()
     def generate(self, input_ids, max_new_tokens=8, do_sample=False, temperature=1.0,
-                 top_p=1.0, num_return_sequences=1, pad_token_id=0):
+                 top_p=1.0, top_k=0, repetition_penalty=1.0, num_return_sequences=1,
+                 pad_token_id=0):
+        """Samples from the full distribution: top_p, top_k and repetition_penalty
+        are accepted for signature compatibility and ignored. How Hugging Face
+        applies them is tested on the real HF path (tests/test_hf_integration.py)."""
         seqs = input_ids.repeat(num_return_sequences, 1)
         done = torch.zeros(seqs.shape[0], dtype=torch.bool)
         for _ in range(max_new_tokens):

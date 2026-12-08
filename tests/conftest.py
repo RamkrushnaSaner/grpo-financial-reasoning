@@ -12,7 +12,8 @@ SAMPLE = dict(context="Revenue was $5.0B.", question="What was revenue?",
               answer=5.0, answer_type="dollar", steps=1, qtype="margin")
 
 TINY = dict(model=dict(loader="tiny", lora_dropout=0.0), sampling=dict(max_new_tokens=10),
-            training=dict(steps=4, window=2), evaluation=dict(n=3, k=2, show=0, probes=False))
+            training=dict(steps=4, window=2),
+            evaluation=dict(n=3, k=2, show=0, probes=False, decoding=dict(max_new_tokens=10)))
 
 
 def tiny_config(tmp_path=None, **sections):

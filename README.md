@@ -159,7 +159,7 @@ grpo sweep CONFIG CONFIG ... [--set k=v ...]    # several runs, then a summary t
 grpo summarize RUN_DIR RUN_DIR ...              # summary table of finished runs
 ```
 
-Each run writes `<output_dir>/<name>/` (the name defaults to the config file's stem): the resolved `config.yaml`, a `manifest.json` (settings fingerprints, library versions, git commit, command), `run.log`, `metrics.jsonl` (one record per step: loss, gradient norm, KL, clip fraction, reward statistics, telemetry), `train.json`, `adapter.pt`, `eval_after.json` (with per-question records), `comparison.json`, `probes.json`, `report.md` and plots. Base-model evaluations are cached in `<output_dir>/_baselines/` and shared across runs with the same model, task, sampling and evaluation settings.
+Each run writes `<output_dir>/<name>/` (the name defaults to the config file's stem): the resolved `config.yaml`, a `manifest.json` (settings fingerprints, library versions, git commit, command), `run.log`, `metrics.jsonl` (one record per step: loss, gradient norm, KL, clip fraction, reward statistics, telemetry), `train.json`, `adapter.pt`, `eval_after.json` (with per-question records), `comparison.json`, `probes.json`, `report.md` and plots. Base-model evaluations are cached in `<output_dir>/_baselines/` and shared across runs with the same model, task and evaluation settings.
 
 Every stage is cached under a fingerprint of the settings that can change its output: re-running a config resumes, and changing a setting reruns exactly the stages it affects. Sampled generation on a GPU is not bitwise deterministic, so repeated runs are comparable rather than identical; greedy evaluation is deterministic. For claims about one method versus another, run several seeds (`--set experiment.seed=N`) and a larger held-out set (see [`docs/TECH_DEBT.md`](docs/TECH_DEBT.md), A2).
 
@@ -214,8 +214,10 @@ The same pattern covers tasks (`grpo.data.TASKS`), reward components (`grpo.rewa
 | training cache keyed by run name only | `test_changed_settings_invalidate_the_training_cache` |
 | evaluation sampling not seeded | `test_evaluation_seeds_its_own_sampling` |
 | stop detection uses only the tokenizer's EOS | `test_step_ends_answers_on_every_stop_token` |
+| rollouts inherit the model's own sampling defaults (off-policy) | `test_decoding_kwargs_switch_every_filter_off_explicitly` |
+| evaluation decodes with training's sampling settings | `test_evaluation_generates_with_its_own_decoding` |
 
-18 of 18 mutations make the suite fail (`make mutation` reruns the check). The golden test (`test_update_matches_the_original_implementation`) additionally catches every mutation of the update itself, on both AVX-512 and generic CPU kernels.
+20 of 20 mutations make the suite fail (`make mutation` reruns the check). The golden test (`test_update_matches_the_original_implementation`) additionally catches every mutation of the update itself, on both AVX-512 and generic CPU kernels.
 
 ---
 

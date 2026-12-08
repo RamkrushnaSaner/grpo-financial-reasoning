@@ -158,3 +158,33 @@ def test_evaluation_seeds_its_own_sampling(policy, cfg):
     assert [x["n_correct"] for x in a["records"]] == [x["n_correct"] for x in b["records"]]
     c = evaluate(policy, task, cfg.with_overrides({"evaluation.k": 6, "experiment.seed": 7}))
     assert [x["n_correct"] for x in c["records"]] != [x["n_correct"] for x in a["records"]]
+
+
+def test_evaluation_settings_do_not_depend_on_training_sampling(cfg):
+    """Evaluation has its own decoding: changing how training explores must not
+    move the yardstick or invalidate cached baselines."""
+    from grpo.config import fingerprint_of
+    from grpo.experiment import EVAL_KEYS
+    fp = fingerprint_of(cfg, EVAL_KEYS)
+    assert fingerprint_of(cfg.with_overrides({"sampling.top_p": 0.9}), EVAL_KEYS) == fp
+    assert fingerprint_of(cfg.with_overrides({"sampling.temperature": 0.7}), EVAL_KEYS) == fp
+    assert fingerprint_of(cfg.with_overrides({"evaluation.decoding.top_p": 0.9}), EVAL_KEYS) != fp
+
+
+def test_evaluation_generates_with_its_own_decoding(policy, cfg):
+    """The greedy and pass@k calls receive evaluation.decoding, not sampling."""
+    calls = []
+    real = policy.model.generate
+
+    def spy(*args, **kw):
+        calls.append(kw)
+        return real(*args, **kw)
+
+    policy.model.generate = spy
+    c = cfg.with_overrides({"sampling.max_new_tokens": 3, "evaluation.decoding.max_new_tokens": 5,
+                            "evaluation.n": 1, "evaluation.k": 2})
+    evaluate(policy, TASK, c)
+    greedy, sampled = calls
+    assert greedy["max_new_tokens"] == sampled["max_new_tokens"] == 5
+    assert greedy["do_sample"] is False and greedy["repetition_penalty"] == 1.0
+    assert sampled["do_sample"] is True and sampled["top_k"] == 0 and sampled["top_p"] == 1.0

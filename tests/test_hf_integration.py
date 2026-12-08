@@ -87,3 +87,53 @@ def test_full_pipeline_on_the_hf_code_path(tiny_qwen, tmp_path):
     train = json.loads((run_dir / "train.json").read_text())
     assert len(train["history"]["kl"]) == 2
     assert all(len(t) >= 0 for t in train["samples"].values())
+
+
+# ------------------------------------------------------------- on-policy decoding
+# Qwen2.5-Instruct's generation_config sets top_k and a repetition penalty, and
+# Hugging Face applies any setting a generate call leaves out. These tests give the
+# tiny model "polluted" defaults and check that our decoding ignores them.
+POLLUTED = dict(do_sample=True, top_k=1, top_p=0.5, temperature=0.3, repetition_penalty=50.0)
+
+
+def _decode_all(policy, cfg, pids):
+    import torch
+
+    from grpo.algorithm import decoding_kwargs, generate_group
+    torch.manual_seed(0)
+    sampled, _ = generate_group(policy, pids, 6, cfg.sampling)
+    greedy = policy.model.generate(pids, pad_token_id=policy.tokenizer.pad_token_id,
+                                   **decoding_kwargs(cfg.evaluation.decoding, sample=False))
+    return sampled, greedy
+
+
+def _prompt(policy):
+    from grpo.algorithm import build_prompt_ids
+    return build_prompt_ids(policy, [{"role": "user", "content": "Revenue was $5.0B. Answer:"}])
+
+
+def test_decoding_ignores_the_models_own_generation_defaults(tiny_qwen, tmp_path):
+    import torch
+    name, _, _ = tiny_qwen
+    cfg = _cfg(tmp_path, name)
+    policy = load_policy(cfg.model)
+    pids = _prompt(policy)
+    clean = _decode_all(policy, cfg, pids)
+    gc = policy.model.generation_config
+    for k, v in POLLUTED.items():
+        setattr(gc, k, v)
+    polluted = _decode_all(policy, cfg, pids)
+    assert torch.equal(clean[0], polluted[0]), "training rollouts picked up model defaults"
+    assert torch.equal(clean[1], polluted[1]), "greedy evaluation picked up model defaults"
+    assert len({tuple(r.tolist()) for r in polluted[0]}) > 1, "the group should vary"
+
+
+def test_legacy_decoding_inherits_the_models_defaults(tiny_qwen, tmp_path):
+    """inherit_model_defaults reproduces the pre-v2.1 call: with the model's top_k = 1,
+    every sample in the group collapses to the same answer."""
+    name, _, _ = tiny_qwen
+    cfg = _cfg(tmp_path, name).with_overrides({"sampling.inherit_model_defaults": True})
+    policy = load_policy(cfg.model)
+    policy.model.generation_config.top_k = 1
+    sampled, _ = _decode_all(policy, cfg, _prompt(policy))
+    assert len({tuple(r.tolist()) for r in sampled}) == 1

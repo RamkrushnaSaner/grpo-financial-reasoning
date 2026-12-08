@@ -15,7 +15,7 @@ pipeline.
       curves.png, before_after.png
     <output_dir>/_baselines/<fingerprint>.json
                         base-model evaluations, shared by every run whose
-                        model, task, sampling and evaluation settings match
+                        model, task and evaluation settings match
 
 Every stage is reused only when the settings that can change its output are
 unchanged (fingerprints), so re-running a config resumes instead of repeating.
@@ -52,8 +52,9 @@ from .training import train, training_fingerprint
 from .utils import file_sha256, load_json, save_json, set_seed
 from .validation import validate_math, validate_reference_policy
 
-# Settings that change a held-out evaluation of the BASE model.
-EVAL_KEYS = ("model.loader", "model.name", "model.load_in_4bit", "task", "sampling",
+# Settings that change a held-out evaluation of the BASE model. Training's
+# ``sampling`` is deliberately absent: evaluation has its own decoding.
+EVAL_KEYS = ("model.loader", "model.name", "model.load_in_4bit", "task", "evaluation.decoding",
              "evaluation.n", "evaluation.k", "experiment.seed")
 # Settings that change how the policy is constructed (a loaded policy can be reused across
 # configs that agree on these).

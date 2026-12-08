@@ -94,7 +94,12 @@ def train(policy, task, cfg, run_dir, log=None) -> dict:
     a = cfg.algorithm
     log(f"train: reward={reward.describe()} G={a.group_size} adv={a.advantage} loss={a.loss} "
         f"eps={a.epsilon} beta={a.beta} mu={a.mu} lr={cfg.training.lr} "
-        f"dropout={cfg.model.lora_dropout} seed={cfg.experiment.seed}")
+        f"dropout={cfg.model.lora_dropout} seed={cfg.experiment.seed} "
+        f"on_policy={cfg.sampling.on_policy}")
+    if not cfg.sampling.on_policy:
+        log("WARNING sampling is not on-policy (temperature != 1, a top-p/top-k/repetition "
+            "filter, or inherited model defaults): the loss scores answers with "
+            "probabilities they were not sampled from")
     policy.reset()
     set_seed(cfg.experiment.seed)
     optimizer = torch.optim.AdamW(policy.trainable_parameters(), lr=cfg.training.lr)

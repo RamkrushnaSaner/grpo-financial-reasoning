@@ -16,3 +16,5 @@ evaluation:
   n: 8
   k: 2
   probes: false
+  decoding:
+    max_new_tokens: 96

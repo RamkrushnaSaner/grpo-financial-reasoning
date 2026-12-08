@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased (2.1.0) — phase 1: correctness and measurement
+
+Fixes from the post-release audit. The update math is unchanged
+(`test_update_matches_the_original_implementation` still passes);
+`configs/run6.yaml` reproduces the Run 6 procedure through explicit legacy
+settings.
+
+**Sampling**
+- Training rollouts are on-policy: every decoding setting is passed to
+  `generate` explicitly (temperature 1, top-p 1, top-k 0, repetition penalty 1).
+  Before, only temperature and top-p were passed, and Hugging Face filled in
+  top-k and a repetition penalty from Qwen2.5-Instruct's `generation_config`.
+  `sampling.inherit_model_defaults: true` reproduces the old call.
+- Evaluation has its own `evaluation.decoding` block, so greedy evaluation no
+  longer inherits the repetition penalty and changing training sampling no
+  longer changes the evaluation (or its cached baselines). Base-model numbers
+  under `base.yaml` will differ from Run 6's for this reason.
+
 ## 2.0.0 — modular architecture
 
 The GRPO update is unchanged: on identical inputs the refactored step reproduces

@@ -47,9 +47,12 @@ algorithm:
   beta: 0.04                  # KL coefficient
   mu: 1                       # inner epochs per rollout group
 
-sampling:
-  temperature: 1.0
-  top_p: 0.95
+sampling:                     # training rollouts: on-policy, i.e. drawn from the policy itself
+  temperature: 1.0            # with no filter, because the loss scores answers with the
+  top_p: 1.0                  # policy's full probabilities. Every value is passed to generate
+  top_k: 0                    # explicitly: anything left out is filled in from the model's own
+  repetition_penalty: 1.0     # generation_config (Qwen2.5-Instruct: top-k and a penalty)
+  inherit_model_defaults: false   # true = the pre-v2.1 call (Run 6), for reproduction only
   max_new_tokens: 160
 
 training:
@@ -62,6 +65,13 @@ training:
 evaluation:
   n: 60                       # held-out questions, greedy decoding
   k: 6                        # samples per question for pass@k (0 disables)
+  decoding:                   # evaluation's own decoding, independent of training's sampling:
+    temperature: 1.0          # greedy uses max_new_tokens and repetition_penalty; pass@k and
+    top_p: 1.0                # the probes' samples use all of it
+    top_k: 0
+    repetition_penalty: 1.0
+    inherit_model_defaults: false
+    max_new_tokens: 160
   telemetry_lam: 0.3          # FIXED measurement stick for partial credit
   telemetry_kappa: 0.2
   probes: true                # base-vs-trained answers to the 15 probe questions

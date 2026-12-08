@@ -20,12 +20,26 @@ def test_every_shipped_config_loads(path):
     assert cfg.experiment.name == path.stem
 
 
-def test_run6_differs_from_base_only_in_dataset_version():
+# What run6.yaml must change to reproduce Run 6; everything else equals base.yaml.
+RUN6_DIFFERENCES = {("task", "version"): (2, 1),
+                    ("sampling", "top_p"): (1.0, 0.95),
+                    ("sampling", "inherit_model_defaults"): (False, True),
+                    ("evaluation", "decoding"): ("on-policy", "legacy")}
+
+
+def test_run6_differs_from_base_only_where_it_reproduces_run6():
     base, run6 = load_config(ROOT / "configs/base.yaml").to_dict(), \
         load_config(ROOT / "configs/run6.yaml").to_dict()
-    assert run6["task"]["version"] == 1 and base["task"]["version"] == 2
+    for (section, key), (b, r) in RUN6_DIFFERENCES.items():
+        if section == "evaluation":
+            assert base[section][key]["inherit_model_defaults"] is False
+            assert run6[section][key]["inherit_model_defaults"] is True
+            assert run6[section][key]["top_p"] == 0.95
+        else:
+            assert (base[section][key], run6[section][key]) == (b, r)
+        base[section].pop(key)
+        run6[section].pop(key)
     for d in (base, run6):
-        d["task"].pop("version")
         d["experiment"].pop("name")
     assert base == run6
 
@@ -37,6 +51,9 @@ def test_run6_matches_the_reported_run_settings():
     assert (c.algorithm.group_size, c.algorithm.epsilon, c.algorithm.beta, c.algorithm.mu) == \
         (6, 0.2, 0.04, 1)
     assert (c.sampling.temperature, c.sampling.top_p, c.sampling.max_new_tokens) == (1.0, 0.95, 160)
+    # Run 6 passed only temperature and top_p, so the model's own defaults filled in the rest.
+    assert c.sampling.inherit_model_defaults and not c.sampling.on_policy
+    assert c.evaluation.decoding.inherit_model_defaults and c.evaluation.decoding.top_p == 0.95
     assert (c.training.steps, c.training.lr, c.training.schedule_seed) == (60, 1e-5, 1234)
     assert (c.evaluation.n, c.evaluation.k, c.experiment.seed, c.task.seed) == (60, 6, 42, 42)
     comps = [(x.name, x.weight, x.params) for x in c.reward.components]
@@ -71,6 +88,8 @@ def test_unknown_keys_rejected(tmp_path, text, match):
     {"algorithm": {"group_size": 1}}, {"algorithm": {"mu": 0}}, {"algorithm": {"epsilon": 0.0}},
     {"algorithm": {"beta": -1.0}}, {"task": {"train_pool": 600}}, {"evaluation": {"n": 500}},
     {"sampling": {"temperature": 0.0}}, {"training": {"steps": 0}},
+    {"sampling": {"top_k": -1}}, {"sampling": {"repetition_penalty": 0.0}},
+    {"evaluation": {"decoding": {"top_p": 0.0}}},
     {"algorithm": {"group_size": "six"}}, {"reward": {"components": []}},
 ])
 def test_invalid_values_rejected(data):
@@ -112,3 +131,20 @@ def test_fingerprint_tracks_only_selected_settings():
     fp = fingerprint_of(c, ["model.name", "task"])
     assert fingerprint_of(c.with_overrides({"algorithm.mu": 4}), ["model.name", "task"]) == fp
     assert fingerprint_of(c.with_overrides({"task.version": 1}), ["model.name", "task"]) != fp
+
+
+def test_default_decoding_is_on_policy_for_training_and_evaluation():
+    for c in (Config(), load_config(ROOT / "configs/base.yaml")):
+        for dec in (c.sampling, c.evaluation.decoding):
+            assert dec.on_policy
+            assert (dec.temperature, dec.top_p, dec.top_k, dec.repetition_penalty) == \
+                (1.0, 1.0, 0, 1.0)
+
+
+@pytest.mark.parametrize("data,where", [
+    ({"sampling": {"top_k": -1}}, "sampling.top_k"),
+    ({"evaluation": {"decoding": {"top_p": 0.0}}}, "evaluation.decoding.top_p"),
+])
+def test_decoding_errors_name_where_the_setting_is(data, where):
+    with pytest.raises(ConfigError, match=where.replace(".", r"\.")):
+        from_dict(data)
