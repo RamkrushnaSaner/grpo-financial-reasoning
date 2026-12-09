@@ -1,7 +1,8 @@
 # Base configuration: every setting, with the values used for new experiments.
 #
-# It is the Run 6 method (same model, reward, GRPO settings and schedule) on the
-# corrected dataset (task.version 2). To reproduce the reported run exactly, use
+# It is the Run 6 method (same model, reward, GRPO settings and schedule) with the
+# corrections made since: dataset version 2, on-policy sampling, evaluation with its
+# own decoding, and LoRA dropout 0. To reproduce the reported run, use
 # configs/run6.yaml. Other configs extend this file and list only what differs.
 #
 # Run directory: <experiment.output_dir>/<experiment.name>/ ; the name defaults
@@ -9,27 +10,32 @@
 
 experiment:
   output_dir: results
-  seed: 42                    # training RNG (sampling, dropout); pass@k sampling in evaluation
+  seed: 42                    # training RNG: rollout sampling, LoRA A initialisation
 
 model:
   loader: hf_lora             # hf_lora (Hugging Face + peft) | tiny (CPU stand-in, tests only)
   name: Qwen/Qwen2.5-0.5B-Instruct
+  revision: null              # pin a Hugging Face commit hash for exact reproduction; null loads
+                              # the latest (manifest.json records the commit actually loaded)
   load_in_4bit: true          # NF4 base weights (QLoRA); needs bitsandbytes and a GPU
   lora_r: 16
   lora_alpha: 32
-  lora_dropout: 0.05          # Run 6 value. > 0 breaks rho == 1 at mu = 1 (clip fraction
-                              # 0.0038 observed where the math predicts 0); see gated.yaml
+  lora_dropout: 0.0           # > 0 breaks rho == 1 at mu = 1: old log-probs are scored
+                              # without dropout, new ones with it (Run 6 used 0.05 and logged
+                              # a clip fraction of 0.0038 where the math predicts 0)
   target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
 
 task:
   name: financial
   version: 2                  # 1 = Run 6 generator (growth labels inconsistent with the
                               # question for 63/104 growth items); 2 = labels from shown numbers
-  size: 500
-  train_pool: 400             # questions 0..399 train, 400..499 held out
+  size: 650                   # questions 0..499 are identical for any size >= 500
+  train_pool: 400             # questions 0..399 train, 400..649 held out
   seed: 42
   tolerance: {}               # per answer type overrides, e.g. {dollar: 0.01}; defaults:
                               # percentage 0.5, dollar 0.1, ratio 0.01, integer exact
+  dedup_eval: true            # skip held-out questions that repeat a training question
+                              # (231 of the 250 held-out questions remain)
 
 reward:                       # weighted sum; only within-group differences matter
   components:
@@ -47,9 +53,12 @@ algorithm:
   beta: 0.04                  # KL coefficient
   mu: 1                       # inner epochs per rollout group
 
-sampling:
-  temperature: 1.0
-  top_p: 0.95
+sampling:                     # training rollouts: on-policy, i.e. drawn from the policy itself
+  temperature: 1.0            # with no filter, because the loss scores answers with the
+  top_p: 1.0                  # policy's full probabilities. Every value is passed to generate
+  top_k: 0                    # explicitly: anything left out is filled in from the model's own
+  repetition_penalty: 1.0     # generation_config (Qwen2.5-Instruct: top-k and a penalty)
+  inherit_model_defaults: false   # true = the pre-v2.1 call (Run 6), for reproduction only
   max_new_tokens: 160
 
 training:
@@ -58,10 +67,24 @@ training:
   grad_clip: 1.0
   schedule_seed: 1234         # fixed question order shared by every run
   window: 15                  # log interval and trend window
+  max_nonfinite_steps: 3      # a NaN/inf loss or gradient skips the update; more than this
+                              # many such steps stops the run
 
 evaluation:
-  n: 60                       # held-out questions, greedy decoding
+  n: 200                      # held-out questions, greedy decoding. 200 detects a real
+                              # 10-point difference 88-100% of the time; 60 only 31-58%
   k: 6                        # samples per question for pass@k (0 disables)
+  k_questions: 60             # pass@k on the first 60 only (0 = all): on a T4, sampling
+                              # k answers per question costs several greedy evaluations
+  seed: 42                    # pass@k sampling; independent of experiment.seed, so a seed
+                              # sweep measures every run with the same draws
+  decoding:                   # evaluation's own decoding, independent of training's sampling:
+    temperature: 1.0          # greedy uses max_new_tokens and repetition_penalty; pass@k and
+    top_p: 1.0                # the probes' samples use all of it
+    top_k: 0
+    repetition_penalty: 1.0
+    inherit_model_defaults: false
+    max_new_tokens: 160
   telemetry_lam: 0.3          # FIXED measurement stick for partial credit
   telemetry_kappa: 0.2
   probes: true                # base-vs-trained answers to the 15 probe questions

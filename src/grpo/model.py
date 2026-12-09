@@ -122,8 +122,8 @@ def load_hf_lora(model_cfg) -> Policy:
     from peft import LoraConfig, get_peft_model
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
-    tokenizer = AutoTokenizer.from_pretrained(model_cfg.name)
-    kwargs: dict = {}
+    tokenizer = AutoTokenizer.from_pretrained(model_cfg.name, revision=model_cfg.revision)
+    kwargs: dict = {"revision": model_cfg.revision}
     if model_cfg.load_in_4bit:
         from transformers import BitsAndBytesConfig
         kwargs["quantization_config"] = BitsAndBytesConfig(

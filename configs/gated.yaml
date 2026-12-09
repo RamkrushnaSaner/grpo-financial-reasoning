@@ -2,11 +2,8 @@
 # is enforced? NOT YET VALIDATED by a training run.
 #   - correct_gated: correctness credit only for "Answer: <number>" (no parser
 #     fallback), so format becomes a gate rather than an addend
-#   - lora_dropout 0.0: restores rho == 1 exactly at mu = 1
+# (LoRA dropout 0, the other fix this file used to carry, is now in base.yaml.)
 extends: base.yaml
-
-model:
-  lora_dropout: 0.0
 
 reward:
   components:

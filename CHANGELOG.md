@@ -1,5 +1,88 @@
 # Changelog
 
+## Unreleased (2.1.0) — phase 1: correctness and measurement
+
+Fixes from the post-release audit. The update math is unchanged
+(`test_update_matches_the_original_implementation` still passes);
+`configs/run6.yaml` reproduces the Run 6 procedure through explicit legacy
+settings.
+
+**Sampling**
+- Training rollouts are on-policy: every decoding setting is passed to
+  `generate` explicitly (temperature 1, top-p 1, top-k 0, repetition penalty 1).
+  Before, only temperature and top-p were passed, and Hugging Face filled in
+  top-k and a repetition penalty from Qwen2.5-Instruct's `generation_config`.
+  `sampling.inherit_model_defaults: true` reproduces the old call.
+- Evaluation has its own `evaluation.decoding` block, so greedy evaluation no
+  longer inherits the repetition penalty and changing training sampling no
+  longer changes the evaluation (or its cached baselines). Base-model numbers
+  under `base.yaml` will differ from Run 6's for this reason.
+
+**Safety**
+- LoRA dropout is 0 in every config except `run6.yaml`, so ρ = 1 holds exactly
+  at μ = 1 (Run 6 logged a clip fraction of 0.0038 where the math gives 0).
+- The reference-policy check runs in eval mode. In train mode, dropout made a
+  reference that silently returned the policy look different, so it passed.
+- A NaN/inf loss or gradient skips the update instead of writing NaN into the
+  adapter; the step is logged as `nonfinite`, and the run stops after
+  `training.max_nonfinite_steps` (3) such steps.
+- The run summary records `first_update_kl`, which must be 0 because the
+  adapter is untouched before the first update; a warning is logged if not.
+
+**Telemetry and provenance**
+- Each training step logs the share of answers cut off at `max_new_tokens`
+  (`trunc_rate`), the mean next-token entropy over answer tokens (`entropy`)
+  and whether the group had no correct answer (`all_wrong`); `curves.png`
+  plots all three.
+- `model.revision` pins a Hugging Face commit; it is part of the evaluation
+  fingerprint. `manifest.json` now records the hardware, the model commit and
+  parameter dtypes actually loaded, the time per stage and peak GPU memory.
+
+**Evaluation**
+- Strict accuracy (correct *and* in the `Answer: <number>` format) is the
+  primary metric: it heads the comparison table and decides the verdict.
+  Lenient accuracy (with the parser fallback) is still reported. Training logs
+  `strict_rate` next to `exact_rate`.
+- Held-out questions that repeat a training question (or an earlier held-out
+  question) word for word are skipped (`task.dedup_eval`). 7 of the 60 Run 6
+  test questions were such repeats; `run6.yaml` keeps them.
+- `base.yaml` evaluates 200 questions (`task.size: 650`; questions 0–499 are
+  unchanged), up from 60, which detected a real 10-point difference only
+  31–58% of the time. pass@k runs on the first 60 (`evaluation.k_questions`)
+  to bound the time on a T4.
+- pass@k sampling uses its own `evaluation.seed` instead of `experiment.seed`,
+  so runs that differ only in their training seed share one base-model
+  evaluation.
+
+**Comparing runs**
+- `grpo sweep CONFIG ... --seeds 1 2 3` runs each config once per training seed
+  (directories `<name>_s<seed>`); `make noise-floor` does this for `base.yaml`.
+  The summary adds the mean, sd and range of the change across seeds.
+- The summary table reports strict accuracy, the McNemar p-value and the
+  Holm-adjusted p-value across the runs in the table.
+- A sweep reloads the model when the seed changes: the seed also draws the LoRA
+  A initialisation, so reusing a model loaded under another seed made a sweep
+  run differ from the same config run alone.
+
+**Phase 0: measuring the real model**
+- `grpo diagnose CONFIG` (`make diagnose`) reports, in one JSON file: GPU,
+  CUDA and library versions; the Hugging Face commit loaded (to pin as
+  `model.revision`) and parameter dtypes; the model's own `generation_config`;
+  the sampling gap (per answer token, total variation and KL between the
+  policy and the distribution `generate` actually sampled from, and the mass
+  the filters cut off; 0 when on-policy); greedy accuracy and format with the
+  config's evaluation decoding and with plain greedy; seconds per GRPO step for
+  G = 6 and 12 with 4-bit and unquantised weights; and a wall-clock estimate.
+- `notebooks/phase0_t4_diagnostics.ipynb` runs the checks, the GPU smoke run,
+  `grpo diagnose` on `run6.yaml` and `base.yaml`, and the Run 6 reproduction
+  on a Colab T4, and writes one summary JSON to Google Drive.
+
+**Testing**
+- 28 mutations (6 new). Two entries had gone stale when the step was edited for
+  telemetry; `test_every_mutation_still_applies` now fails fast when that happens.
+- Every maintained notebook's Python cells must compile, and the `grpo`
+  commands and configs they name must exist.
+
 ## 2.0.0 — modular architecture
 
 The GRPO update is unchanged: on identical inputs the refactored step reproduces

@@ -12,22 +12,23 @@ identical to the original on CPU, within float32 noise across CPU types
 and the real Hugging Face + peft path runs end to end on a tiny locally built
 Qwen2 (`tests/test_hf_integration.py`). Not exercised: 4-bit loading
 (bitsandbytes needs a GPU) and the real Qwen tokenizer and weights.
-*Action:* `make smoke` on a Colab T4, then `make reproduce` and check that the
-greedy accuracy and format numbers match Run 6 (16.7% → 43.3%, 61.7% → 20.0%).
+*Action:* run `notebooks/phase0_t4_diagnostics.ipynb` on a Colab T4: `make smoke`,
+`grpo diagnose` (pin the model commit it reports as `model.revision`), then
+`make reproduce`, and check that the greedy accuracy and format numbers match
+Run 6 (16.7% → 43.3%, 61.7% → 20.0%).
 
-**A2. The evaluation is too small to compare runs.** With 60 held-out questions
-a paired test detects a 10-point difference between two runs only 31–58% of the
-time (simulated, depending on how many questions flip the other way); 80% power
-needs about 15–20 points. With 200 questions, 10 points is detected 88–100% of
-the time. *Action:* set `task.size: 600` and `evaluation.n: 200` (questions
-0–499 are unchanged by a larger size). Run at least three seeds
-(`--set experiment.seed=...`) before claiming a difference between methods.
+**A2. The noise floor has not been measured.** `base.yaml` now evaluates 200
+deduplicated questions (fixed in 2.1, below), but no config has been run under
+more than one seed, so how far two runs of the same config differ is unknown.
+*Action:* `make noise-floor` (base under seeds 1, 2, 3) before claiming a
+difference between methods; compare configs only by differences larger than
+the spread it reports.
 
 **A3. The reward has a known loophole.** `correct_graded` parses the last
 number when the `Answer:` tag is missing, so correctness can be earned without
 the output contract; in Run 6 format compliance fell 61.7% → 20.0%.
 `configs/gated.yaml` (`correct_gated`) closes it but has never been trained.
-*Action:* run `gated.yaml` next to `base.yaml` with the same seeds.
+*Action:* `grpo sweep configs/base.yaml configs/gated.yaml --seeds 1 2 3`.
 
 **A4. The tolerance credits wrong arithmetic.** Dollar answers are accepted
 within ±0.10 and percentages within ±0.5 points, absolute. Probe A4 was scored
@@ -58,9 +59,8 @@ can be registered in `grpo/algorithm/losses.py` and selected with
 **B4. Every token gets the same advantage.** Shared arithmetic errors (probe A3)
 never discriminate within a group, so GRPO has no signal to fix them.
 
-**B5. LoRA dropout 0.05 in the base config** breaks ρ = 1 at μ = 1 (clip
-fraction 0.0038). Kept because it is the Run 6 method; `gated.yaml` uses 0.
-Decide the default once A3 is resolved.
+**B5. LoRA dropout** broke ρ = 1 at μ = 1 (clip fraction 0.0038). **Fixed in
+2.1:** every config uses 0 except `run6.yaml`, which reproduces Run 6.
 
 **B6. No abstention.** Every training question is answerable, so "cannot
 determine" always gets the lowest reward in its group (probe D1 fabricated a
@@ -88,6 +88,23 @@ adapter (`save_pretrained`).
 
 **C6. `docs/LEARNING_NOTES.md` predates Run 6** and quotes some superseded
 numbers; its provenance note lists them.
+
+## Fixed in 2.1 (unreleased)
+
+| issue | fix |
+|---|---|
+| Rollouts inherited the model's own top-k and repetition penalty (off-policy) | every decoding setting explicit; `sampling.inherit_model_defaults` reproduces the old call |
+| Evaluation decoded with training's sampling settings | `evaluation.decoding` |
+| LoRA dropout 0.05 broke ρ = 1 | dropout 0 in every config except `run6.yaml` |
+| Reference-policy check ran in train mode, where dropout hides a broken reference | runs in eval mode |
+| No guard against a NaN/inf loss or gradient | update skipped and counted; run stops after `training.max_nonfinite_steps` |
+| No truncation, entropy or all-wrong-group telemetry | logged per step in `metrics.jsonl` and plotted in `curves.png` |
+| Model revision, hardware, dtypes and memory not recorded | `model.revision`; `manifest.json` records hardware, the model commit and dtypes loaded, time per stage and peak memory |
+| 60 test questions: a real 10-point difference detected 31–58% of the time | `evaluation.n: 200` on `task.size: 650` (questions 0–499 unchanged); pass@k on the first 60 (`evaluation.k_questions`) to bound T4 time |
+| 7 of the 60 Run 6 test questions repeat a training question verbatim | `task.dedup_eval` skips held-out questions that repeat a training (or earlier held-out) question |
+| Headline accuracy credited answers outside the output contract | strict accuracy (correct and `Answer: <number>`) is the primary metric and the verdict; lenient is reported next to it |
+| Several runs each tested at p < 0.05 with no correction | the summary adds Holm-adjusted p-values across the runs in the table |
+| No way to measure seed noise | `grpo sweep ... --seeds` and `make noise-floor`: mean, sd and range across seeds; seeds share one baseline via `evaluation.seed` |
 
 ## Fixed in v2.0.0
 

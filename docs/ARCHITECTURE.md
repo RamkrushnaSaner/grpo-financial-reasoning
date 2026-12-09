@@ -33,11 +33,12 @@ src/grpo/
     heldout.py         greedy accuracy, format, pass@k, one record per question
     probes.py          base vs trained answers to the same question
     report.py          paired before/after comparison, plots, run report
-  stats.py             pass@k, McNemar, paired bootstrap, window means
+  stats.py             pass@k, McNemar, paired bootstrap, Holm, window means
   tracking.py          per-run log file, metrics.jsonl writer
   utils.py             seeding, JSON, file hashing
   validation.py        mathematical checks of the update (tests 1-7)
-  experiment.py        run directories, manifests, cached stages, pipeline, sweep
+  experiment.py        run directories, manifests, cached stages, pipeline, sweep (configs x seeds)
+  diagnostics.py       phase 0: environment, model commit, sampling gap, step speed
   cli.py               the `grpo` command
 ```
 
@@ -164,9 +165,9 @@ component and runs it through the real code (`test_custom_component_plugs_in_by_
 | file | contents |
 |---|---|
 | `config.yaml` | the fully resolved config |
-| `manifest.json` | fingerprints, library versions, git commit, command, time |
+| `manifest.json` | fingerprints, library versions, git commit, command, time, hardware, model commit and dtypes, time per stage, peak GPU memory |
 | `run.log` | the log |
-| `metrics.jsonl` | one record per training step (loss, grad norm, KL, clip, rewards, telemetry) |
+| `metrics.jsonl` | one record per training step (loss, grad norm, KL, clip, rewards, truncation, entropy, all-wrong groups, non-finite updates, telemetry) |
 | `train.json` | history, summary, training fingerprint |
 | `adapter.pt` | trained LoRA tensors |
 | `eval_after.json` | held-out evaluation of the trained policy, with per-question records |
@@ -175,8 +176,9 @@ component and runs it through the real code (`test_custom_component_plugs_in_by_
 | `report.md`, `curves.png`, `before_after.png` | summaries |
 
 Base-model evaluations go to `<output_dir>/_baselines/<fingerprint>.json` and
-are shared by every run whose model, task, sampling and evaluation settings
-match. Each stage is reused only when its fingerprint matches (the settings
+are shared by every run whose model, task and evaluation settings
+match (the training seed is not one of them: evaluation has its own
+`evaluation.seed`, so `grpo sweep --seeds` measures the base model once). Each stage is reused only when its fingerprint matches (the settings
 that can change its output); otherwise it is recomputed. Re-running a config
 therefore resumes rather than repeats, and changing one setting reruns exactly
 the stages it affects.

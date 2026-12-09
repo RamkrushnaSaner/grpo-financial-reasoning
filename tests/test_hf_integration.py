@@ -87,3 +87,94 @@ def test_full_pipeline_on_the_hf_code_path(tiny_qwen, tmp_path):
     train = json.loads((run_dir / "train.json").read_text())
     assert len(train["history"]["kl"]) == 2
     assert all(len(t) >= 0 for t in train["samples"].values())
+
+
+# ------------------------------------------------------------- on-policy decoding
+# Qwen2.5-Instruct's generation_config sets top_k and a repetition penalty, and
+# Hugging Face applies any setting a generate call leaves out. These tests give the
+# tiny model "polluted" defaults and check that our decoding ignores them.
+POLLUTED = dict(do_sample=True, top_k=1, top_p=0.5, temperature=0.3, repetition_penalty=50.0)
+
+
+def _decode_all(policy, cfg, pids):
+    import torch
+
+    from grpo.algorithm import decoding_kwargs, generate_group
+    torch.manual_seed(0)
+    sampled, _ = generate_group(policy, pids, 6, cfg.sampling)
+    greedy = policy.model.generate(pids, pad_token_id=policy.tokenizer.pad_token_id,
+                                   **decoding_kwargs(cfg.evaluation.decoding, sample=False))
+    return sampled, greedy
+
+
+def _prompt(policy):
+    from grpo.algorithm import build_prompt_ids
+    return build_prompt_ids(policy, [{"role": "user", "content": "Revenue was $5.0B. Answer:"}])
+
+
+def test_decoding_ignores_the_models_own_generation_defaults(tiny_qwen, tmp_path):
+    import torch
+    name, _, _ = tiny_qwen
+    cfg = _cfg(tmp_path, name)
+    policy = load_policy(cfg.model)
+    pids = _prompt(policy)
+    clean = _decode_all(policy, cfg, pids)
+    gc = policy.model.generation_config
+    for k, v in POLLUTED.items():
+        setattr(gc, k, v)
+    polluted = _decode_all(policy, cfg, pids)
+    assert torch.equal(clean[0], polluted[0]), "training rollouts picked up model defaults"
+    assert torch.equal(clean[1], polluted[1]), "greedy evaluation picked up model defaults"
+    assert len({tuple(r.tolist()) for r in polluted[0]}) > 1, "the group should vary"
+
+
+def test_legacy_decoding_inherits_the_models_defaults(tiny_qwen, tmp_path):
+    """inherit_model_defaults reproduces the pre-v2.1 call: with the model's top_k = 1,
+    every sample in the group collapses to the same answer."""
+    name, _, _ = tiny_qwen
+    cfg = _cfg(tmp_path, name).with_overrides({"sampling.inherit_model_defaults": True})
+    policy = load_policy(cfg.model)
+    policy.model.generation_config.top_k = 1
+    sampled, _ = _decode_all(policy, cfg, _prompt(policy))
+    assert len({tuple(r.tolist()) for r in sampled}) == 1
+
+
+# ---------------------------------------------------------------- grpo diagnose
+def test_sampling_gap_is_zero_on_policy_and_measures_inherited_filters(tiny_qwen, tmp_path):
+    """generate's raw logits are the policy (what the loss scores); its scores are
+    what it sampled from. With every filter off they are the same distribution;
+    with the model's own top-k and repetition penalty inherited, they are not."""
+    from grpo.data import build_task
+    from grpo.diagnostics import sampling_gap
+    name, _, _ = tiny_qwen
+    cfg = _cfg(tmp_path, name)
+    policy = load_policy(cfg.model)
+    task = build_task(cfg.task)
+    gc = policy.model.generation_config
+    gc.top_k, gc.repetition_penalty = 3, 1.3
+    on = sampling_gap(policy, task, cfg, n_questions=2)
+    assert on["on_policy"] and on["answer_tokens"] > 0
+    assert on["tv_mean"] == pytest.approx(0, abs=1e-6)
+    assert on["mass_cut_mean"] == 0 and on["kl_q_pi"] == pytest.approx(0, abs=1e-6)
+    legacy = cfg.with_overrides({"sampling.inherit_model_defaults": True})
+    off = sampling_gap(policy, task, legacy, n_questions=2)
+    assert not off["on_policy"]
+    assert off["mass_cut_mean"] > 0.5            # top-3 of a ~400-token random model
+    assert off["tv_mean"] >= off["mass_cut_mean"] - 1e-6 and off["kl_q_pi"] > 0
+    assert off["tokens_with_over_10pct_cut"] == pytest.approx(1.0)
+
+
+def test_diagnose_reports_the_inherited_repetition_penalty(tiny_qwen, tmp_path):
+    from grpo.data import build_task
+    from grpo.diagnostics import evaluation_decoding_effect, model_facts
+    name, _, _ = tiny_qwen
+    cfg = _cfg(tmp_path, name).with_overrides({"evaluation.decoding.inherit_model_defaults":
+                                               True})
+    policy = load_policy(cfg.model)
+    policy.model.generation_config.repetition_penalty = 1.3
+    assert model_facts(policy)["generation_config"]["repetition_penalty"] == 1.3
+    eff = evaluation_decoding_effect(policy, build_task(cfg.task), cfg, n=2)
+    assert eff["effective_repetition_penalty"] == 1.3
+    assert {"config", "plain greedy"} <= set(eff)
+    plain = evaluation_decoding_effect(policy, build_task(cfg.task), _cfg(tmp_path, name), n=2)
+    assert "plain greedy" not in plain and plain["effective_repetition_penalty"] == 1.0

@@ -45,6 +45,11 @@ def test_run_writes_every_artifact(tmp_path):
     manifest = json.loads((run / "manifest.json").read_text())
     assert manifest["fingerprints"]["training"] == json.loads(
         (run / "train.json").read_text())["fingerprint"]
+    # provenance: what the run ran on, which weights, how long each stage took
+    assert manifest["hardware"]["device"] and "cuda" in manifest["hardware"]
+    assert manifest["model"]["param_dtypes"] and manifest["model"]["trainable_params"] > 0
+    assert {"before", "train", "after", "probes"} <= set(manifest["stage_seconds"])
+    assert "peak_memory_gb" in manifest
     after = json.loads((run / "eval_after.json").read_text())
     assert len(after["records"]) == after["n"]
 
@@ -90,9 +95,53 @@ def test_sweep_and_summarize(tmp_path, capsys):
     assert "(incomplete)" in capsys.readouterr().out
 
 
+def test_sweep_with_seeds_reports_the_noise_floor(tmp_path, capsys):
+    out = tmp_path / "results"
+    main(["sweep", SMOKE, "--seeds", "1", "2", "--set", f"experiment.output_dir={out}",
+          "--no-probes"])
+    text = capsys.readouterr().out
+    for s in (1, 2):
+        cfg = yaml.safe_load((out / f"cpu_smoke_s{s}" / "config.yaml").read_text())
+        assert cfg["experiment"]["seed"] == s and cfg["experiment"]["name"] == f"cpu_smoke_s{s}"
+    assert len(list((out / "_baselines").glob("*.json"))) == 1   # one base-model evaluation
+    assert "p_holm" in text and "noise floor" in text
+    assert any(line.startswith("cpu_smoke ") and line.split()[1] == "2"
+               for line in text.splitlines())
+
+
+def _fake_run(d, *, seed, p, before=0.2, after=0.3, lr=1e-5):
+    from grpo.utils import save_json
+    d.mkdir(parents=True)
+    rows = [dict(key="acc_strict", before=before, after=after, p_value=p),
+            dict(key="acc_overall", before=before, after=after + 0.1, p_value=p),
+            dict(key="format", before=0.9, after=0.9, p_value=1.0)]
+    save_json(dict(rows=rows), d / "comparison.json")
+    save_json(dict(config=dict(experiment=dict(seed=seed, name=d.name),
+                               training=dict(window=1, lr=lr)),
+                   summary=dict(degenerate_rate=0.1, kl_last=0.01),
+                   history=dict(n_distinct=[3, 4], strict_rate=[0.2, 0.5])), d / "train.json")
+    return d
+
+
+def test_summary_holm_adjusts_across_runs_and_groups_seeds(tmp_path):
+    from grpo.experiment import aggregate_seeds, format_summary, summarize_runs
+    runs = [_fake_run(tmp_path / "base_s1", seed=1, p=0.01, after=0.30),
+            _fake_run(tmp_path / "base_s2", seed=2, p=0.04, after=0.26),
+            _fake_run(tmp_path / "fast", seed=1, p=0.03, lr=1e-4)]
+    rows = summarize_runs(runs)
+    assert [r["p_holm"] for r in rows] == pytest.approx([0.03, 0.06, 0.06])
+    assert rows[0]["metric"] == "strict" and rows[0]["train_gain"] == pytest.approx(0.3)
+    (g,) = aggregate_seeds(rows)                       # "fast" differs in lr: its own group
+    assert g["config"] == "base" and g["seeds"] == [1, 2] and g["significant"] == 1
+    assert g["change"]["mean"] == pytest.approx(0.08) and g["change"]["sd"] > 0
+    assert "noise floor" in format_summary(rows)
+    assert "--seeds" in format_summary(summarize_runs(runs[1:]))   # one seed each: a hint
+
+
 def test_parser_lists_the_documented_commands():
     sub = next(a for a in build_parser()._actions if a.dest == "command")
-    assert set(sub.choices) == {"validate", "config", "run", "sweep", "summarize", "ask"}
+    assert set(sub.choices) == {"validate", "config", "run", "sweep", "summarize", "ask",
+                                "diagnose"}
 
 
 def test_logger_switches_file_between_runs(tmp_path):

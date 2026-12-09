@@ -12,7 +12,9 @@ from grpo.evaluation import (
     summarize_probes,
 )
 from grpo.stats import (
+    holm,
     mcnemar_exact,
+    mean_sd,
     paired_binary,
     paired_bootstrap_ci,
     standard_error_pp,
@@ -156,5 +158,104 @@ def test_evaluation_seeds_its_own_sampling(policy, cfg):
     torch.manual_seed(2)
     b = evaluate(policy, task, cfg.with_overrides({"evaluation.k": 6}))
     assert [x["n_correct"] for x in a["records"]] == [x["n_correct"] for x in b["records"]]
-    c = evaluate(policy, task, cfg.with_overrides({"evaluation.k": 6, "experiment.seed": 7}))
+    c = evaluate(policy, task, cfg.with_overrides({"evaluation.k": 6, "evaluation.seed": 7}))
     assert [x["n_correct"] for x in c["records"]] != [x["n_correct"] for x in a["records"]]
+    d = evaluate(policy, task, cfg.with_overrides({"evaluation.k": 6, "experiment.seed": 7}))
+    assert [x["n_correct"] for x in d["records"]] == [x["n_correct"] for x in a["records"]]
+
+
+def test_evaluation_settings_do_not_depend_on_training_sampling(cfg):
+    """Evaluation has its own decoding: changing how training explores must not
+    move the yardstick or invalidate cached baselines."""
+    from grpo.config import fingerprint_of
+    from grpo.experiment import EVAL_KEYS
+    fp = fingerprint_of(cfg, EVAL_KEYS)
+    assert fingerprint_of(cfg.with_overrides({"sampling.top_p": 0.9}), EVAL_KEYS) == fp
+    assert fingerprint_of(cfg.with_overrides({"sampling.temperature": 0.7}), EVAL_KEYS) == fp
+    assert fingerprint_of(cfg.with_overrides({"evaluation.decoding.top_p": 0.9}), EVAL_KEYS) != fp
+
+
+def test_evaluation_generates_with_its_own_decoding(policy, cfg):
+    """The greedy and pass@k calls receive evaluation.decoding, not sampling."""
+    calls = []
+    real = policy.model.generate
+
+    def spy(*args, **kw):
+        calls.append(kw)
+        return real(*args, **kw)
+
+    policy.model.generate = spy
+    c = cfg.with_overrides({"sampling.max_new_tokens": 3, "evaluation.decoding.max_new_tokens": 5,
+                            "evaluation.n": 1, "evaluation.k": 2})
+    evaluate(policy, TASK, c)
+    greedy, sampled = calls
+    assert greedy["max_new_tokens"] == sampled["max_new_tokens"] == 5
+    assert greedy["do_sample"] is False and greedy["repetition_penalty"] == 1.0
+    assert sampled["do_sample"] is True and sampled["top_k"] == 0 and sampled["top_p"] == 1.0
+
+
+def test_training_seed_does_not_move_the_baseline(cfg):
+    """Runs that differ only in their training seed share one base-model evaluation
+    (a seed sweep would otherwise re-measure the base model once per seed). The
+    model is reloaded per seed instead: the seed draws the LoRA A initialisation."""
+    from grpo.config import fingerprint_of
+    from grpo.experiment import EVAL_KEYS, MODEL_KEYS
+    seeded = cfg.with_overrides({"experiment.seed": 7})
+    assert fingerprint_of(seeded, EVAL_KEYS) == fingerprint_of(cfg, EVAL_KEYS)
+    assert fingerprint_of(seeded, MODEL_KEYS) != fingerprint_of(cfg, MODEL_KEYS)
+    assert fingerprint_of(cfg.with_overrides({"evaluation.seed": 7}), EVAL_KEYS) != \
+        fingerprint_of(cfg, EVAL_KEYS)
+
+
+def test_model_revision_is_part_of_the_evaluation_fingerprint(cfg):
+    """An unpinned name can resolve to new weights; a pinned revision must key caches."""
+    from grpo.config import fingerprint_of
+    from grpo.experiment import EVAL_KEYS
+    assert fingerprint_of(cfg.with_overrides({"model.revision": "abc123"}), EVAL_KEYS) != \
+        fingerprint_of(cfg, EVAL_KEYS)
+
+
+# ---------------------------------------------------------------- primary metric
+def _ev_strict(correct, strict, fmt):
+    recs = [dict(index=400 + i, subgroup="1step", correct=c, correct_strict=s, format=f,
+                 tokens=50) for i, (c, s, f) in enumerate(zip(correct, strict, fmt, strict=True))]
+    from grpo.evaluation import summarize_records
+    return summarize_records(recs, k=0)
+
+
+def test_verdict_is_on_strict_accuracy_not_lenient():
+    """Run 6's pattern: lenient accuracy rises because the parser fallback credits
+    answers that broke the output contract, while strict accuracy does not move.
+    The verdict must report the strict (primary) result."""
+    n = 40
+    before = _ev_strict([i < 6 for i in range(n)], [i < 6 for i in range(n)],
+                        [i < 30 for i in range(n)])
+    after = _ev_strict([i < 20 for i in range(n)], [i < 6 for i in range(n)],
+                       [i < 6 for i in range(n)])
+    comp = compare(before, after)
+    rows = {r["key"]: r for r in comp["rows"]}
+    assert rows["acc_overall"]["verdict"] == "significant"
+    assert rows["acc_strict"]["delta_pp"] == 0
+    assert rows["acc_strict"]["verdict"] == "not significant"
+    assert comp["verdict"].startswith("No significant strict accuracy change")
+    # strict first; it is not mistaken for a subgroup
+    assert [r["key"] for r in comp["rows"]] == ["acc_strict", "acc_overall", "acc_1step",
+                                                "format", "mean_len"]
+
+
+def test_holm_adjustment():
+    # Textbook example: p = 0.01, 0.04, 0.03, 0.005 with m = 4.
+    assert holm([0.01, 0.04, 0.03, 0.005]) == pytest.approx([0.03, 0.06, 0.06, 0.02])
+    assert holm([0.02, None, 0.9]) == [pytest.approx(0.04), None, pytest.approx(0.9)]
+    assert holm([0.04]) == [0.04] and holm([]) == []
+    # never smaller than an adjusted p ranked below it, never above 1
+    assert holm([0.3, 0.4, 0.6]) == pytest.approx([0.9, 0.9, 0.9])
+    assert holm([0.4, 0.5]) == pytest.approx([0.8, 0.8]) and holm([0.6, 0.7]) == [1.0, 1.0]
+
+
+def test_mean_sd():
+    s = mean_sd([0.1, 0.2, 0.3])
+    assert s["n"] == 3 and s["mean"] == pytest.approx(0.2) and s["sd"] == pytest.approx(0.1)
+    assert (s["min"], s["max"]) == (0.1, 0.3)
+    one = mean_sd([0.5])
+    assert one["mean"] == 0.5 and one["sd"] != one["sd"]  # nan: one value has no spread

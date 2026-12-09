@@ -96,3 +96,16 @@ def test_loaders_are_registered_and_tiny_loader_honours_dropout():
     assert {"hf_lora", "tiny"} <= set(MODEL_LOADERS.names())
     p = load_policy(ModelConfig(loader="tiny", lora_dropout=0.5))
     assert p.model.lora_dropout.p == 0.5
+
+
+def test_reference_check_runs_in_eval_mode_so_dropout_cannot_hide_a_broken_reference():
+    """Regression: test 7 ran right after training, still in train mode. With LoRA
+    dropout, two passes of the same weights differ at random, so a reference that
+    silently returned the policy still looked different and the check passed."""
+    from contextlib import nullcontext
+    p = make_trained(load_policy(ModelConfig(loader="tiny", lora_dropout=0.5)))
+    p.model.train()
+    p.use_base = lambda: nullcontext()            # sabotage: "reference" = the policy
+    with pytest.raises(AssertionError, match="reference-policy check failed"):
+        validate_reference_policy(p, IDS, verbose=False)
+    assert p.model.training                       # the caller's mode is restored

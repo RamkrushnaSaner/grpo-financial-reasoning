@@ -3,9 +3,11 @@
     grpo validate                         CPU checks of the reward and the GRPO math (~5 s)
     grpo config  CONFIG [--set k=v ...]   print the fully resolved config
     grpo run     CONFIG [--set k=v ...]   the full pipeline for one config
-    grpo sweep   CONFIG ... [--set ...]   several configs in sequence, then a summary table
+    grpo sweep   CONFIG ... [--set ...] [--seeds 1 2 3]
+                                          several configs (each once per seed), then a summary
     grpo summarize RUN_DIR ...            the summary table for finished runs
     grpo ask     CONFIG --question ...    one question through the base and trained policy
+    grpo diagnose CONFIG [--out FILE]     model commit, sampling gap, speed, decoding effect
 """
 from __future__ import annotations
 
@@ -41,6 +43,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("configs", nargs="+", help="YAML config files")
     p.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", dest="overrides",
                    help="override applied to every config (repeatable)")
+    p.add_argument("--seeds", nargs="+", type=int, metavar="SEED",
+                   help="run every config once per training seed, in <name>_s<seed>, and "
+                        "report the spread across seeds (the noise floor)")
     p.add_argument("--no-probes", action="store_true")
 
     p = sub.add_parser("summarize", help="summary table of finished run directories")
@@ -56,7 +61,32 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--samples", type=int, default=0, help="also sample N answers for pass@k")
     p.add_argument("--sampled", action="store_true", help="sampled instead of greedy decoding")
     p.add_argument("--run-dir", help="trained run to load (default: the config's run directory)")
+
+    p = sub.add_parser("diagnose", help="measure the model and GPU before a long job (phase 0)")
+    _add_config(p)
+    p.add_argument("--out", help="JSON report (default: <output_dir>/diagnose_<name>.json)")
+    p.add_argument("--questions", type=int, default=4,
+                   help="training questions for the sampling gap (one group each)")
+    p.add_argument("--eval-questions", type=int, default=30,
+                   help="held-out questions for the evaluation-decoding check (0 skips it)")
+    p.add_argument("--no-speed", action="store_true", help="skip the timing of GRPO steps")
     return ap
+
+
+def cmd_diagnose(args) -> None:
+    from .config import load_config
+    from .diagnostics import diagnose, format_report
+    from .utils import save_json
+
+    cfg = load_config(args.config, args.overrides)
+    out = Path(args.out) if args.out else \
+        Path(cfg.experiment.output_dir) / f"diagnose_{cfg.experiment.name}.json"
+    report = diagnose(cfg, questions=args.questions, eval_questions=args.eval_questions,
+                      speed=not args.no_speed)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    save_json(report, out)
+    print(format_report(report))
+    print(f"\nwrote {out}")
 
 
 def cmd_validate() -> None:
@@ -111,13 +141,16 @@ def main(argv: Optional[List[str]] = None) -> int:
         run_pipeline(cfg, config_path=args.config, probes=False if args.no_probes else None)
     elif args.command == "sweep":
         from .experiment import format_summary, sweep
-        rows = sweep(args.configs, args.overrides, probes=False if args.no_probes else None)
+        rows = sweep(args.configs, args.overrides, probes=False if args.no_probes else None,
+                     seeds=args.seeds)
         print("\n" + format_summary(rows))
     elif args.command == "summarize":
         from .experiment import format_summary, summarize_runs
         print(format_summary(summarize_runs([Path(d) for d in args.run_dirs])))
     elif args.command == "ask":
         cmd_ask(args)
+    elif args.command == "diagnose":
+        cmd_diagnose(args)
     return 0
 
 

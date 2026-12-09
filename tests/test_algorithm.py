@@ -9,12 +9,15 @@ from grpo.algorithm import (
     LOSSES,
     build_prompt_ids,
     completion_mask,
+    decoding_kwargs,
     group_advantages,
     grpo_loss,
     grpo_step,
+    per_token_logps,
+    stopped,
     true_lengths,
 )
-from grpo.config import RewardComponentConfig, RewardConfig
+from grpo.config import RewardComponentConfig, RewardConfig, SamplingConfig
 from grpo.data import FinancialTask
 from grpo.rewards import CompositeReward, RewardComponent, build_reward
 from grpo.stats import pass_at_k
@@ -63,6 +66,27 @@ def test_true_lengths_include_the_stop_token():
     assert true_lengths(seqs, 3, 1) == [6, 8, 8]
 
 
+def test_stopped_flags_answers_cut_off_at_the_token_budget():
+    seqs = torch.tensor([[5, 6, 7, 11, 12, 1, 0, 0],      # stopped on 1
+                         [5, 6, 7, 11, 12, 13, 14, 15],   # never stopped: truncated
+                         [5, 6, 7, 11, 0, 0, 0, 0]])      # stopped on a second stop id (= pad)
+    assert stopped(seqs, 3, [0, 1]) == [True, False, True]
+    assert stopped(seqs, 3, 1) == [True, False, False]
+
+
+def test_entropy_of_uniform_logits_is_log_vocab():
+    from types import SimpleNamespace
+
+    class Uniform(torch.nn.Module):
+        def forward(self, x, attention_mask=None):
+            return SimpleNamespace(logits=torch.zeros(*x.shape, 20))
+
+    pol = SimpleNamespace(model=Uniform(), tokenizer=None)
+    lp, ent = per_token_logps(pol, torch.tensor([[1, 2, 3, 4]]), with_entropy=True)
+    assert lp.shape == ent.shape == (1, 3)
+    assert torch.allclose(ent, torch.full((1, 3), math.log(20)))
+
+
 def test_true_lengths_stop_on_any_stop_token():
     """An answer ending on a second stop id (which may equal the pad id) must not be
     treated as running into its padding."""
@@ -106,6 +130,31 @@ def test_grpo_loss_uses_k3_not_naive_kl():
     lp = torch.zeros(2, 4)
     _, kl, _ = grpo_loss(lp, lp, lp + 1.0, torch.tensor([1.0, -1.0]), torch.ones(2, 4))
     assert kl == pytest.approx(math.e - 2, abs=1e-5)
+
+
+def test_decoding_kwargs_switch_every_filter_off_explicitly():
+    """Anything left out of a generate call is filled in from the model's own
+    generation_config, so on-policy decoding must name every filter."""
+    dec = SamplingConfig()
+    assert decoding_kwargs(dec, sample=True) == dict(
+        max_new_tokens=160, do_sample=True, temperature=1.0, top_p=1.0, top_k=0,
+        repetition_penalty=1.0)
+    assert decoding_kwargs(dec, sample=False) == dict(
+        max_new_tokens=160, do_sample=False, repetition_penalty=1.0)
+
+
+def test_legacy_decoding_reproduces_the_pre_v21_calls():
+    dec = SamplingConfig(top_p=0.95, inherit_model_defaults=True)
+    assert not dec.on_policy
+    assert decoding_kwargs(dec, sample=True) == dict(
+        max_new_tokens=160, do_sample=True, temperature=1.0, top_p=0.95)
+    assert decoding_kwargs(dec, sample=False) == dict(max_new_tokens=160, do_sample=False)
+
+
+@pytest.mark.parametrize("change", [dict(temperature=0.7), dict(top_p=0.95), dict(top_k=20),
+                                    dict(repetition_penalty=1.05)])
+def test_any_filter_makes_sampling_off_policy(change):
+    assert not SamplingConfig(**change).on_policy
 
 
 # ---------------------------------------------------------------- golden regression

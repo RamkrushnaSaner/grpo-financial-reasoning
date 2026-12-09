@@ -139,3 +139,80 @@ def test_partial_credit_telemetry_ignores_the_training_lambda(tmp_path):
                          completion_lengths=[5, 5])
         tel[lam] = rollout_telemetry(TASK, res, sample, reward, cfg)["partial_mass"]
     assert tel[0.3] == tel[0.45] == pytest.approx(0.2422, abs=1e-3)
+
+
+# ---------------------------------------------------------------- non-finite guard
+def _nan_loss_registered():
+    from grpo.algorithm import LOSSES, grpo_loss
+    if "test_nan_loss" not in LOSSES:
+        @LOSSES.register("test_nan_loss")
+        def nan_loss(*args, epsilon, beta):
+            loss, kl, cf = grpo_loss(*args, epsilon=epsilon, beta=beta)
+            return loss * float("nan"), kl, cf
+    return "test_nan_loss"
+
+
+def test_nonfinite_loss_applies_no_update(policy, tmp_path):
+    """One NaN update would write NaN into every adapter weight."""
+    cfg = tiny_config(tmp_path, algorithm=dict(loss=_nan_loss_registered()))
+    torch.manual_seed(3)
+    before = policy.snapshot()
+    res = _step(policy, cfg, _length_reward())
+    assert res.nonfinite and not res.skipped and res.loss is None
+    assert all(torch.equal(before[k], v) for k, v in policy.snapshot().items())
+
+
+def test_training_stops_after_too_many_nonfinite_updates(policy, tmp_path):
+    cfg = tiny_config(tmp_path, algorithm=dict(loss=_nan_loss_registered(),
+                                               advantage=_always_signal_registered()),
+                      training=dict(steps=4, window=2, max_nonfinite_steps=1))
+    msgs = []
+    with pytest.raises(RuntimeError, match="non-finite updates"):
+        train(policy, TASK, cfg, tmp_path / "run", log=msgs.append)
+    assert sum("non-finite loss or gradient" in m for m in msgs) == 2
+    assert not policy.is_trained()
+
+
+def _always_signal_registered():
+    from grpo.algorithm import ADVANTAGES
+    if "test_always_signal" not in ADVANTAGES:
+        @ADVANTAGES.register("test_always_signal")
+        def always(rewards):
+            return torch.linspace(-1.0, 1.0, len(rewards))
+    return "test_always_signal"
+
+
+def test_first_update_starts_at_the_reference(policy, tmp_path):
+    """Before the first update the adapter is pristine, so policy == reference and the
+    first update's KL is zero: the run summary records it."""
+    cfg = tiny_config(tmp_path, algorithm=dict(advantage=_always_signal_registered()))
+    msgs = []
+    result = train(policy, TASK, cfg, tmp_path / "run", log=msgs.append)
+    s = result["summary"]
+    assert s["first_update_kl"] is not None and s["first_update_kl"] < 1e-6
+    assert s["nonfinite_steps"] == 0
+    assert not any("did not start at the reference" in m for m in msgs)
+
+
+# ---------------------------------------------------------------- telemetry
+def test_step_reports_truncation_and_entropy(policy, cfg):
+    torch.manual_seed(3)
+    res = _step(policy, cfg, _length_reward())
+    assert len(res.truncated) == cfg.algorithm.group_size
+    budget = cfg.sampling.max_new_tokens
+    assert all(L == budget for L, t in zip(res.completion_lengths, res.truncated, strict=True)
+               if t)
+    assert res.entropy is not None and 0.0 < res.entropy <= np.log(20) + 1e-6
+
+
+def test_training_logs_truncation_entropy_and_all_wrong_groups(policy, cfg, tmp_path):
+    result = train(policy, TASK, cfg, tmp_path / "run", log=lambda *a: None)
+    first = read_metrics(tmp_path / "run" / "metrics.jsonl")[0]
+    for key in ("all_wrong", "trunc_rate", "entropy", "nonfinite", "strict_rate"):
+        assert key in first, key
+    assert 0.0 <= first["trunc_rate"] <= 1.0 and first["all_wrong"] in (0.0, 1.0)
+    assert first["strict_rate"] <= first["exact_rate"]     # strict implies lenient
+    for key in ("all_wrong_first", "all_wrong_last", "trunc_rate_mean", "entropy_first",
+                "entropy_last", "nonfinite_steps", "first_update_kl", "strict_first",
+                "strict_last"):
+        assert key in result["summary"], key
