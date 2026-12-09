@@ -81,7 +81,8 @@ settings.
   read +5.2) and a minus before the dollar sign ("-$5.2"). On random texts
   without these patterns it reads exactly what Run 6's parser read
   (`test_parser_changes_nothing_else`). No label in today's dataset reaches
-  1,000; 34 are negative, so the minus matters if the model writes "−".
+  1,000 (the largest is 50); 44 of `base.yaml`'s 650 labels are negative, so
+  the minus matters if the model writes "−".
   `run6.yaml` keeps the old parser (`legacy_parser: true`); with all three
   legacy options it scores 20,000 random texts exactly as the code before
   this change did.
