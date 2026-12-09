@@ -51,6 +51,7 @@ def rollout_telemetry(task, res: StepResult, sample: dict, reward: CompositeRewa
     g = len(res.texts)
     return dict(
         exact_rate=float(np.mean(exact)),
+        strict_rate=float(np.mean([task.is_correct_strict(t, sample) for t in res.texts])),
         all_wrong=float(n_correct == 0),       # no correct answer: no correctness signal
         trunc_rate=float(np.mean(res.truncated)) if res.truncated else 0.0,
         entropy=res.entropy,
@@ -77,6 +78,8 @@ def summarize_history(hist: Dict[str, list], window: int) -> Dict[str, float]:
         first_update_kl=float(updated[0]) if updated else None,
         exact_first=window_mean(hist["exact_rate"], True, window),
         exact_last=window_mean(hist["exact_rate"], False, window),
+        strict_first=window_mean(hist["strict_rate"], True, window),
+        strict_last=window_mean(hist["strict_rate"], False, window),
         format_first=window_mean(hist["format_rate"], True, window),
         format_last=window_mean(hist["format_rate"], False, window),
         kl_last=window_mean(hist["kl"], False, window),
@@ -159,6 +162,7 @@ def train(policy, task, cfg, run_dir, log=None) -> dict:
         if (step + 1) % w == 0:
             s = slice(-w, None)
             log(f"  step {step + 1:3d} | exact {np.mean(hist['exact_rate'][s]):.3f} | "
+                f"strict {np.mean(hist['strict_rate'][s]):.3f} | "
                 f"pass@G {np.mean(hist['pass_at_g'][s]):.3f} | "
                 f"fmt {np.mean(hist['format_rate'][s]):.3f} | "
                 f"all-wrong {np.mean(hist['all_wrong'][s]):.0%} | "

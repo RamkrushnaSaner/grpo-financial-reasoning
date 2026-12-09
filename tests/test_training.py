@@ -208,9 +208,11 @@ def test_step_reports_truncation_and_entropy(policy, cfg):
 def test_training_logs_truncation_entropy_and_all_wrong_groups(policy, cfg, tmp_path):
     result = train(policy, TASK, cfg, tmp_path / "run", log=lambda *a: None)
     first = read_metrics(tmp_path / "run" / "metrics.jsonl")[0]
-    for key in ("all_wrong", "trunc_rate", "entropy", "nonfinite"):
+    for key in ("all_wrong", "trunc_rate", "entropy", "nonfinite", "strict_rate"):
         assert key in first, key
     assert 0.0 <= first["trunc_rate"] <= 1.0 and first["all_wrong"] in (0.0, 1.0)
+    assert first["strict_rate"] <= first["exact_rate"]     # strict implies lenient
     for key in ("all_wrong_first", "all_wrong_last", "trunc_rate_mean", "entropy_first",
-                "entropy_last", "nonfinite_steps", "first_update_kl"):
+                "entropy_last", "nonfinite_steps", "first_update_kl", "strict_first",
+                "strict_last"):
         assert key in result["summary"], key

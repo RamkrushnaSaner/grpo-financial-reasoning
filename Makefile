@@ -1,4 +1,4 @@
-.PHONY: help install install-gpu test lint validate check mutation smoke reproduce base gated ablations clean
+.PHONY: help install install-gpu test lint validate check mutation smoke reproduce base gated ablations noise-floor clean
 
 help:               ## list targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -38,6 +38,9 @@ gated:              ## GPU: gated reward + no dropout (unvalidated fix)
 
 ablations:          ## GPU: base + reward and lambda ablations, then a summary table
 	grpo sweep configs/base.yaml configs/ablations/*.yaml --no-probes
+
+noise-floor:        ## GPU: base under 3 training seeds; the spread is the noise floor
+	grpo sweep configs/base.yaml --seeds 1 2 3 --no-probes
 
 clean:
 	rm -rf results build dist .pytest_cache .ruff_cache src/*.egg-info

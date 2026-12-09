@@ -27,7 +27,8 @@ def compare(before: dict, after: dict) -> dict:
     common = sorted(set(rb) & set(ra))
     paired = bool(common)
     k = after.get("k") or before.get("k") or 0
-    groups = sorted(key[4:] for key in after if key.startswith("acc_") and key != "acc_overall")
+    groups = sorted(key[4:] for key in after
+                    if key.startswith("acc_") and key not in ("acc_overall", "acc_strict"))
     rows: List[dict] = []
 
     def binary_row(label, key, field, subset=None):
@@ -49,10 +50,11 @@ def compare(before: dict, after: dict) -> dict:
         b, a = before.get(key), after.get(key)
         if b is None or a is None:
             return
+        idx = [i for i in common if field in rb[i] and field in ra[i]]
         row = dict(label=label, key=key, before=b, after=a, delta_pp=(a - b) * scale,
-                   n=after.get("n"), scale=scale)
-        if paired and all(field in rb[i] and field in ra[i] for i in common):
-            ci = paired_bootstrap_ci([rb[i][field] for i in common], [ra[i][field] for i in common])
+                   n=len(idx) if idx else after.get("n"), scale=scale)
+        if paired and idx:
+            ci = paired_bootstrap_ci([rb[i][field] for i in idx], [ra[i][field] for i in idx])
             excludes_zero = ci["ci_low"] > 0 or ci["ci_high"] < 0
             row.update(test="paired bootstrap", ci_low=ci["ci_low"] * scale,
                        ci_high=ci["ci_high"] * scale,
@@ -61,7 +63,8 @@ def compare(before: dict, after: dict) -> dict:
             row.update(test="none", verdict="untested (no per-question records)")
         rows.append(row)
 
-    binary_row("Overall accuracy", "acc_overall", "correct")
+    binary_row("Strict accuracy (primary)", "acc_strict", "correct_strict")
+    binary_row("Lenient accuracy", "acc_overall", "correct")
     for g in groups:
         binary_row(f"{g} accuracy", f"acc_{g}", "correct", subset=g)
     binary_row("Format compliance", "format", "format")
@@ -70,19 +73,21 @@ def compare(before: dict, after: dict) -> dict:
         continuous_row(f"pass@{k} (sampled)", f"pass@{k}", "pass_at_k")
     continuous_row("Mean length (tokens)", "mean_len", "tokens", scale=1.0)
 
-    acc = rows[0] if rows else None
+    acc = next((r for r in rows if r["key"] == "acc_strict"), None) or \
+        next((r for r in rows if r["key"] == "acc_overall"), None)
+    what = "strict accuracy" if acc is not None and acc["key"] == "acc_strict" else "accuracy"
     if acc is None:
         verdict = "No accuracy to compare."
     elif acc["test"] == "none":
-        verdict = (f"Accuracy changed {acc['delta_pp']:+.1f} pp; significance not computed "
-                   "(per-question records missing).")
+        verdict = (f"{what.capitalize()} changed {acc['delta_pp']:+.1f} pp; significance not "
+                   "computed (per-question records missing).")
     elif acc["p_value"] < ALPHA:
         direction = "improved" if acc["delta_pp"] > 0 else "reduced"
-        verdict = (f"GRPO {direction} accuracy by {acc['delta_pp']:+.1f} pp "
+        verdict = (f"GRPO {direction} {what} by {acc['delta_pp']:+.1f} pp "
                    f"(McNemar p = {acc['p_value']:.2g}; {acc['better']} questions fixed, "
                    f"{acc['worse']} broken). Single seed.")
     else:
-        verdict = (f"No significant accuracy change ({acc['delta_pp']:+.1f} pp, "
+        verdict = (f"No significant {what} change ({acc['delta_pp']:+.1f} pp, "
                    f"McNemar p = {acc['p_value']:.2g}).")
     gap = None
     if k and "pass@1" in before and f"pass@{k}" in before and "pass@1" in after:
@@ -95,7 +100,7 @@ def format_comparison(comp: dict, W: int = 92) -> str:
     L = ["=" * W, " BEFORE vs AFTER -- same questions, prompt and greedy decoding", "=" * W,
          f" n={n} held out | paired tests: {'yes' if comp['paired'] else 'NO (records missing)'}"
          f" | rough precision of one proportion: +/-{standard_error_pp(max(n, 1)):.1f} pp", "",
-         f" {'metric':<24}{'BEFORE':>9}{'AFTER':>9}{'CHANGE':>11}{'n':>5}  test / verdict",
+         f" {'metric':<27}{'BEFORE':>9}{'AFTER':>9}{'CHANGE':>11}{'n':>5}  test / verdict",
          " " + "-" * (W - 2)]
     for r in comp["rows"]:
         if r["key"] == "mean_len":
@@ -108,7 +113,7 @@ def format_comparison(comp: dict, W: int = 92) -> str:
             t = f"95% CI [{r['ci_low']:+.1f}, {r['ci_high']:+.1f}] {r['verdict']}"
         else:
             t = r["verdict"]
-        L.append(f" {r['label']:<24}{b:>9}{a:>9}{d:>11}{str(r['n']):>5}  {t}")
+        L.append(f" {r['label']:<27}{b:>9}{a:>9}{d:>11}{str(r['n']):>5}  {t}")
     if comp["gap"]:
         gb, ga = comp["gap"]
         L += ["", f" sampling gap pass@{comp['k']} - pass@1: {gb:.1%} -> {ga:.1%} "
@@ -120,6 +125,7 @@ def format_comparison(comp: dict, W: int = 92) -> str:
         L.append(f" WARNING: format compliance fell {fmt['delta_pp']:+.1f} pp. A parser fallback "
                  "may be letting correctness fire without the output contract; see the "
                  "correct_gated reward component.")
+    L.append(" PRIMARY METRIC: strict accuracy (correct AND in the Answer: <number> contract).")
     L.append(" SCOPE: in-distribution held-out questions, one seed. Not a general-reasoning claim.")
     return "\n".join(L)
 
@@ -137,7 +143,8 @@ def plot_training(history: dict, path: str, group_size: int) -> None:
         v = np.where(np.isnan(v), np.nanmean(v) if np.isfinite(np.nanmean(v)) else 0.0, v)
         return np.convolve(v, np.ones(w) / w, mode="valid")
 
-    panels = [("exact_rate", "Exact correctness (sampled)", "#c0392b"),
+    panels = [("strict_rate", "Strict correctness (sampled)", "#c0392b"),
+              ("exact_rate", "Lenient correctness (sampled)", "#e67e22"),
               ("pass_at_g", f"pass@{group_size} (sampled)", "#16a085"),
               ("format_rate", "Format compliance", "#2e9e5b"),
               ("skipped", "Degenerate-group rate", "#7f8c8d"),
@@ -146,7 +153,7 @@ def plot_training(history: dict, path: str, group_size: int) -> None:
               ("trunc_rate", "Truncated answers", "#2c3e50"),
               ("entropy", "Entropy (answer tokens)", "#2980b9")]
     panels = [p for p in panels if p[0] in history]
-    fig, axes = plt.subplots(2, 4, figsize=(19, 7.2))
+    fig, axes = plt.subplots(2, 5, figsize=(23, 7.2))
     for ax in axes.flat[len(panels):]:
         ax.axis("off")
     for ax, (key, title, color) in zip(axes.flat, panels, strict=False):
@@ -164,9 +171,11 @@ def plot_before_after(before: dict, after: dict, path: str, title: str) -> None:
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    groups = sorted(k for k in after if k.startswith("acc_") and k != "acc_overall")
-    keys = groups + ["acc_overall", "format"]
-    labels = [k[4:] if k.startswith("acc_") else k for k in keys]
+    groups = sorted(k for k in after if k.startswith("acc_")
+                    and k not in ("acc_overall", "acc_strict"))
+    keys = [k for k in ("acc_strict",) if k in after] + groups + ["acc_overall", "format"]
+    names = {"acc_strict": "strict", "acc_overall": "lenient"}
+    labels = [names.get(k, k[4:] if k.startswith("acc_") else k) for k in keys]
     bv = [before.get(k, 0) for k in keys]
     av = [after.get(k, 0) for k in keys]
     x = np.arange(len(labels))
@@ -204,7 +213,10 @@ def render_report(*, name: str, config_path: Optional[str], fingerprint: str, va
                      f"{reference['mean_abs_diff']:.3e}, KL = {reference['kl']:.5f}")
     lines += ["", "## Training", "",
               f"- degenerate groups {s['degenerate_rate']:.1%}; final-window KL {s['kl_last']:.4f}",
-              f"- exact correctness (sampled, first vs last window): {s['exact_first']:.3f} -> "
+              *([f"- strict correctness (sampled, first vs last window): "
+                 f"{s['strict_first']:.3f} -> {s['strict_last']:.3f}"]
+                if "strict_first" in s else []),
+              f"- lenient correctness (sampled, first vs last window): {s['exact_first']:.3f} -> "
               f"{s['exact_last']:.3f}; format {s['format_first']:.3f} -> {s['format_last']:.3f}",
               f"- clip fraction {s['clip_frac_mean']:.4f}; max |rho-1| at the first inner epoch "
               f"{s['ratio_dev_max']:.2e}",

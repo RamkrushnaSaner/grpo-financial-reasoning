@@ -70,6 +70,6 @@ The four reward "arms" of the original project are combinations of these: `binar
 
 - **Explicit adapter state.** `Policy` owns every transition — `snapshot`, `restore`, `reset`, `use_base` — instead of relying on a library context manager's lifetime.
 - **Arm-independent telemetry.** Exact correctness is always the task's evaluation metric; partial credit is always measured at the fixed `evaluation.telemetry_lam`.
-- **Paired schedule and paired evaluation.** Every run sees the same question sequence; before/after are compared question by question (McNemar).
+- **Paired schedule and paired evaluation.** Every run sees the same question sequence; before/after are compared question by question (McNemar) on held-out questions that do not repeat a training question. The verdict is on strict accuracy (correct and in the output format); when several runs are compared, p-values are Holm-adjusted.
 - **Fingerprinted caches.** A cached stage is reused only if every setting that can change its output is unchanged.
 - **Direct ratio telemetry.** `max |ρ−1|` is logged at the first inner epoch; clip fraction is only an indirect symptom.

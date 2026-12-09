@@ -38,6 +38,36 @@ settings.
   fingerprint. `manifest.json` now records the hardware, the model commit and
   parameter dtypes actually loaded, the time per stage and peak GPU memory.
 
+**Evaluation**
+- Strict accuracy (correct *and* in the `Answer: <number>` format) is the
+  primary metric: it heads the comparison table and decides the verdict.
+  Lenient accuracy (with the parser fallback) is still reported. Training logs
+  `strict_rate` next to `exact_rate`.
+- Held-out questions that repeat a training question (or an earlier held-out
+  question) word for word are skipped (`task.dedup_eval`). 7 of the 60 Run 6
+  test questions were such repeats; `run6.yaml` keeps them.
+- `base.yaml` evaluates 200 questions (`task.size: 650`; questions 0–499 are
+  unchanged), up from 60, which detected a real 10-point difference only
+  31–58% of the time. pass@k runs on the first 60 (`evaluation.k_questions`)
+  to bound the time on a T4.
+- pass@k sampling uses its own `evaluation.seed` instead of `experiment.seed`,
+  so runs that differ only in their training seed share one base-model
+  evaluation.
+
+**Comparing runs**
+- `grpo sweep CONFIG ... --seeds 1 2 3` runs each config once per training seed
+  (directories `<name>_s<seed>`); `make noise-floor` does this for `base.yaml`.
+  The summary adds the mean, sd and range of the change across seeds.
+- The summary table reports strict accuracy, the McNemar p-value and the
+  Holm-adjusted p-value across the runs in the table.
+- A sweep reloads the model when the seed changes: the seed also draws the LoRA
+  A initialisation, so reusing a model loaded under another seed made a sweep
+  run differ from the same config run alone.
+
+**Testing**
+- 27 mutations (5 new). Two entries had gone stale when the step was edited for
+  telemetry; `test_every_mutation_still_applies` now fails fast when that happens.
+
 ## 2.0.0 — modular architecture
 
 The GRPO update is unchanged: on identical inputs the refactored step reproduces

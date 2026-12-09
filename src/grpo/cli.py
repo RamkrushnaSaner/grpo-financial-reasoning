@@ -3,7 +3,8 @@
     grpo validate                         CPU checks of the reward and the GRPO math (~5 s)
     grpo config  CONFIG [--set k=v ...]   print the fully resolved config
     grpo run     CONFIG [--set k=v ...]   the full pipeline for one config
-    grpo sweep   CONFIG ... [--set ...]   several configs in sequence, then a summary table
+    grpo sweep   CONFIG ... [--set ...] [--seeds 1 2 3]
+                                          several configs (each once per seed), then a summary
     grpo summarize RUN_DIR ...            the summary table for finished runs
     grpo ask     CONFIG --question ...    one question through the base and trained policy
 """
@@ -41,6 +42,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("configs", nargs="+", help="YAML config files")
     p.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", dest="overrides",
                    help="override applied to every config (repeatable)")
+    p.add_argument("--seeds", nargs="+", type=int, metavar="SEED",
+                   help="run every config once per training seed, in <name>_s<seed>, and "
+                        "report the spread across seeds (the noise floor)")
     p.add_argument("--no-probes", action="store_true")
 
     p = sub.add_parser("summarize", help="summary table of finished run directories")
@@ -111,7 +115,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         run_pipeline(cfg, config_path=args.config, probes=False if args.no_probes else None)
     elif args.command == "sweep":
         from .experiment import format_summary, sweep
-        rows = sweep(args.configs, args.overrides, probes=False if args.no_probes else None)
+        rows = sweep(args.configs, args.overrides, probes=False if args.no_probes else None,
+                     seeds=args.seeds)
         print("\n" + format_summary(rows))
     elif args.command == "summarize":
         from .experiment import format_summary, summarize_runs

@@ -48,19 +48,23 @@ from .evaluation import (
 )
 from .model import load_policy
 from .rewards import build_reward
-from .stats import window_mean
+from .stats import holm, mean_sd, window_mean
 from .tracking import get_logger
 from .training import train, training_fingerprint
 from .utils import file_sha256, load_json, save_json, set_seed
 from .validation import validate_math, validate_reference_policy
 
-# Settings that change a held-out evaluation of the BASE model. Training's
-# ``sampling`` is deliberately absent: evaluation has its own decoding.
+# Settings that change a held-out evaluation of the BASE model. Training's ``sampling``
+# and ``experiment.seed`` are deliberately absent: evaluation has its own decoding and
+# its own seed, so runs that differ only in how they train share one baseline.
 EVAL_KEYS = ("model.loader", "model.name", "model.revision", "model.load_in_4bit", "task",
-             "evaluation.decoding", "evaluation.n", "evaluation.k", "experiment.seed")
+             "evaluation.decoding", "evaluation.n", "evaluation.k", "evaluation.k_questions",
+             "evaluation.seed")
 # Settings that change how the policy is constructed (a loaded policy can be reused across
-# configs that agree on these).
-MODEL_KEYS = ("model",)
+# configs that agree on these). The seed is one: it draws the LoRA A initialisation when
+# the model is loaded, so reusing a policy loaded under another seed would make a sweep
+# run differ from the same config run alone.
+MODEL_KEYS = ("model", "experiment.seed")
 
 
 def run_dir_for(cfg: Config) -> Path:
@@ -251,53 +255,143 @@ def run_pipeline(cfg: Config, *, config_path: Optional[str] = None, probes: Opti
 
 
 # ------------------------------------------------------------------ several runs
+def _row(rows: List[dict], key: str) -> dict:
+    return next((r for r in rows if r["key"] == key), {})
+
+
+def _group_key(config: dict) -> str:
+    """Runs that differ only in their seed and name are repeats of one config."""
+    import json
+    c = {k: dict(v) if isinstance(v, dict) else v for k, v in config.items()}
+    c["experiment"] = {k: v for k, v in c.get("experiment", {}).items()
+                       if k not in ("seed", "name")}
+    return json.dumps(c, sort_keys=True, default=str)
+
+
 def summarize_runs(run_dirs: Sequence[Path]) -> List[dict]:
+    """One row per run: primary (strict) and lenient accuracy before and after, the
+    paired McNemar p-value on the primary metric and its Holm adjustment across the
+    runs in the table, and training health. Rows carry ``group`` so repeats of one
+    config under different seeds can be aggregated (``aggregate_seeds``)."""
     rows = []
     for d in map(Path, run_dirs):
         if not (d / "train.json").exists() or not (d / "comparison.json").exists():
             rows.append(dict(run=d.name, status="incomplete"))
             continue
         tr, comp = load_json(d / "train.json"), load_json(d / "comparison.json")
-        acc = next((r for r in comp["rows"] if r["key"] == "acc_overall"), {})
-        fmt = next((r for r in comp["rows"] if r["key"] == "format"), {})
+        strict = _row(comp["rows"], "acc_strict")
+        lenient = _row(comp["rows"], "acc_overall")
+        primary = strict or lenient
         h = tr["history"]
         w = tr["config"]["training"]["window"]
+        train_curve = h["strict_rate"] if "strict_rate" in h else h["exact_rate"]
         rows.append(dict(
-            run=d.name, status="done", acc_before=acc.get("before"), acc_after=acc.get("after"),
-            p_value=acc.get("p_value"), format_after=fmt.get("after"),
+            run=d.name, status="done", group=_group_key(tr["config"]),
+            seed=tr["config"]["experiment"]["seed"],
+            metric="strict" if strict else "lenient",
+            acc_before=primary.get("before"), acc_after=primary.get("after"),
+            p_value=primary.get("p_value"), lenient_after=lenient.get("after"),
+            format_after=_row(comp["rows"], "format").get("after"),
             degenerate=tr["summary"]["degenerate_rate"],
             distinct=float(sum(h["n_distinct"]) / len(h["n_distinct"])),
-            exact_gain=(window_mean(h["exact_rate"], False, w)
-                        - window_mean(h["exact_rate"], True, w)),
+            train_gain=(window_mean(train_curve, False, w) - window_mean(train_curve, True, w)),
             kl_last=tr["summary"]["kl_last"]))
+    done = [r for r in rows if r["status"] == "done"]
+    for r, p in zip(done, holm([r["p_value"] for r in done]), strict=True):
+        r["p_holm"] = p
     return rows
 
 
+def aggregate_seeds(rows: List[dict]) -> List[dict]:
+    """Repeats of one config under different seeds, as mean, sd and range of the
+    primary accuracy after training and of its change from the base model. The
+    spread across seeds is the noise floor: a difference between configs smaller
+    than it is not evidence that one config is better."""
+    groups: Dict[str, List[dict]] = {}
+    for r in rows:
+        if r["status"] == "done":
+            groups.setdefault(r["group"], []).append(r)
+    out = []
+    for members in groups.values():
+        if len(members) < 2:
+            continue
+        name = members[0]["run"]
+        stem = name.rsplit("_s", 1)[0] if name.rsplit("_s", 1)[-1].isdigit() else name
+        out.append(dict(config=stem, seeds=[m["seed"] for m in members],
+                        metric=members[0]["metric"],
+                        after=mean_sd([m["acc_after"] for m in members]),
+                        change=mean_sd([m["acc_after"] - m["acc_before"] for m in members]),
+                        significant=sum(1 for m in members
+                                        if m.get("p_holm") is not None and m["p_holm"] < 0.05)))
+    return out
+
+
+def _pct(x: Optional[float], width: int) -> str:
+    return f"{'n/a':>{width}}" if x is None else f"{x:>{width}.1%}"
+
+
+def _p(x: Optional[float], width: int) -> str:
+    return f"{'n/a':>{width}}" if x is None else f"{x:>{width}.2g}"
+
+
 def format_summary(rows: List[dict]) -> str:
-    head = (f"{'run':<22}{'base':>7}{'after':>8}{'p':>8}{'format':>8}{'degen':>7}{'distinct':>9}"
-            f"{'gain':>8}{'KL':>8}")
+    head = (f"{'run':<22}{'base':>7}{'after':>8}{'p':>8}{'p_holm':>8}{'lenient':>9}"
+            f"{'format':>8}{'degen':>7}{'distinct':>9}{'gain':>8}{'KL':>8}")
     lines = [head, "-" * len(head)]
     for r in rows:
         if r["status"] != "done":
             lines.append(f"{r['run']:<22}  ({r['status']})")
             continue
-        p = "n/a" if r["p_value"] is None else f"{r['p_value']:.2g}"
-        lines.append(f"{r['run']:<22}{r['acc_before']:>7.1%}{r['acc_after']:>8.1%}{p:>8}"
-                     f"{r['format_after']:>8.1%}{r['degenerate']:>7.1%}{r['distinct']:>9.2f}"
-                     f"{r['exact_gain']:>+8.3f}{r['kl_last']:>8.4f}")
-    lines += ["", "base/after: held-out greedy accuracy; p: paired McNemar test vs the base model; "
-                  "degen: share of skipped steps; distinct: distinct rewards per group; gain: "
-                  "sampled exact correctness, last minus first training window. One seed per run: "
-                  "compare runs with care."]
+        lines.append(f"{r['run']:<22}{_pct(r['acc_before'], 7)}{_pct(r['acc_after'], 8)}"
+                     f"{_p(r['p_value'], 8)}{_p(r.get('p_holm'), 8)}"
+                     f"{_pct(r['lenient_after'], 9)}{_pct(r['format_after'], 8)}"
+                     f"{r['degenerate']:>7.1%}{r['distinct']:>9.2f}{r['train_gain']:>+8.3f}"
+                     f"{r['kl_last']:>8.4f}")
+    metrics = {r["metric"] for r in rows if r["status"] == "done"}
+    what = "strict accuracy (the primary metric)" if metrics == {"strict"} else \
+        "strict accuracy where recorded, else lenient (older runs)"
+    lines += ["", f"base/after: held-out greedy {what}; p: paired McNemar test vs the base "
+                  "model; p_holm: p adjusted for the number of runs in this table (Holm); "
+                  "lenient: accuracy with the parser fallback; degen: share of skipped steps; "
+                  "distinct: distinct rewards per group; gain: sampled correctness during "
+                  "training, last minus first window."]
+    seeds = aggregate_seeds(rows)
+    if seeds:
+        lines += ["", f"{'config':<22}{'seeds':>6}{'after (mean +/- sd)':>22}"
+                      f"{'change (mean +/- sd)':>24}{'range of change':>20}{'sig.':>6}"]
+        for g in seeds:
+            a, c = g["after"], g["change"]
+            lines.append(f"{g['config']:<22}{len(g['seeds']):>6}"
+                         f"{a['mean']:>11.1%} +/- {a['sd'] * 100:>4.1f} pp"
+                         f"{c['mean'] * 100:>+15.1f} +/- {c['sd'] * 100:>4.1f} pp"
+                         f"{c['min'] * 100:>+11.1f} .. {c['max'] * 100:+.1f}"
+                         f"{g['significant']:>3}/{len(g['seeds'])}")
+        lines += ["", "Repeats of one config under different seeds. The sd of the change is "
+                      "the noise floor: a difference between configs smaller than it is not "
+                      "evidence. sig.: seeds whose Holm-adjusted p < 0.05."]
+    elif len([r for r in rows if r["status"] == "done"]) > 1:
+        lines += ["One seed per config: differences between runs include seed noise. "
+                  "`grpo sweep CONFIG --seeds 1 2 3` measures it."]
     return "\n".join(lines)
 
 
-def sweep(config_paths: Sequence[str], overrides=None, probes: Optional[bool] = None) -> List[dict]:
+def seed_overrides(path: str, overrides, seed: int) -> List[str]:
+    """Overrides that run ``path`` under ``seed`` in its own directory, <name>_s<seed>."""
+    name = load_config(path, overrides).experiment.name
+    return [*(overrides or []), f"experiment.seed={seed}", f"experiment.name={name}_s{seed}"]
+
+
+def sweep(config_paths: Sequence[str], overrides=None, probes: Optional[bool] = None,
+          seeds: Optional[Sequence[int]] = None) -> List[dict]:
     """Run several configs in sequence, reusing the loaded model while the model
-    settings stay the same, then summarise them side by side."""
+    settings stay the same, then summarise them side by side. With ``seeds``, each
+    config runs once per seed (run directories ``<name>_s<seed>``) and the summary
+    adds the spread across seeds."""
+    jobs = [(path, seed_overrides(str(path), overrides, s) if seeds else overrides)
+            for path in config_paths for s in (seeds or [None])]
     policy, policy_fp, run_dirs = None, None, []
-    for path in config_paths:
-        cfg = load_config(path, overrides)
+    for path, ov in jobs:
+        cfg = load_config(path, ov)
         fp = fingerprint_of(cfg, MODEL_KEYS)
         if fp != policy_fp:
             policy = None

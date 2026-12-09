@@ -5,6 +5,7 @@
 #   - the pre-v2.1 generate calls: top_p 0.95 plus whatever the model's own
 #     generation_config adds (Qwen2.5-Instruct: top-k and a repetition penalty), in
 #     training and in evaluation; greedy evaluation inherits the repetition penalty
+#   - 60 test questions, including 7 that repeat a training question
 # Same method as base.yaml otherwise.
 extends: base.yaml
 
@@ -13,12 +14,17 @@ model:
 
 task:
   version: 1
+  size: 500
+  dedup_eval: false           # Run 6 evaluated the first 60 held-out questions, including 7
+                              # that repeat a training question
 
 sampling:
   top_p: 0.95
   inherit_model_defaults: true
 
 evaluation:
+  n: 60
+  k_questions: 0              # pass@6 on all 60, as in Run 6
   decoding:
     top_p: 0.95
     inherit_model_defaults: true

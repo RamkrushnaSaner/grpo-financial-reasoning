@@ -16,6 +16,10 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+# tests/test_mutations.py checks that every original below still occurs in the code; in a
+# mutated copy it fails by construction, so it is left out of these runs.
+PYTEST_ARGS = ["-q", "-x", "-p", "no:cacheprovider",
+               "--deselect", "tests/test_mutations.py::test_every_mutation_still_applies"]
 
 # (description, file, original text, mutated text). Each original must occur exactly once.
 MUTATIONS = [
@@ -50,8 +54,7 @@ MUTATIONS = [
     ("probe leaves the model at base after an error", "src/grpo/evaluation/probes.py",
      "    finally:\n        policy.restore(trained)", "    except KeyError:\n        policy.restore(trained)"),
     ("ratio != 1 at mu=1", "src/grpo/algorithm/step.py",
-     "logp_old = per_token_logps(policy, seqs, use_adapter=True).detach()",
-     "logp_old = (per_token_logps(policy, seqs, use_adapter=True) + 1e-3).detach()"),
+     "    logp_old = logp_old.detach()", "    logp_old = (logp_old + 1e-3).detach()"),
     ("telemetry measured at the training lambda", "src/grpo/training.py",
      "partial_mass=partial_mass(task, res.texts, sample, cfg.evaluation.telemetry_lam,",
      "partial_mass=partial_mass(task, res.texts, sample, "
@@ -64,7 +67,7 @@ MUTATIONS = [
      'if cached.get("fingerprint") == fp and policy.load_adapter(str(adapter_path)):',
      'if policy.load_adapter(str(adapter_path)):'),
     ("evaluation sampling not seeded", "src/grpo/evaluation/heldout.py",
-     "    if k:\n        set_seed(cfg.experiment.seed)", "    if False:\n        set_seed(cfg.experiment.seed)"),
+     "    if k:\n        set_seed(cfg.evaluation.seed)", "    if False:\n        set_seed(cfg.evaluation.seed)"),
     ("rollouts inherit the model's sampling defaults", "src/grpo/algorithm/rollout.py",
      '    kw["repetition_penalty"] = decoding.repetition_penalty\n', ""),
     ("evaluation decodes with training's sampling", "src/grpo/evaluation/heldout.py",
@@ -80,9 +83,21 @@ MUTATIONS = [
      "            return _nonfinite(result, optimizer)\n",
      "        loss.backward()\n        result.grad_norm = float(torch.nn.utils.clip_grad_norm_(\n"
      "            policy.trainable_parameters(), cfg.training.grad_clip))\n"),
+    ("held-out questions repeat training questions", "src/grpo/data/base.py",
+     "        if not self.dedup_eval:\n            return held", "        return held"),
+    ("lenient accuracy is the headline metric", "src/grpo/evaluation/report.py",
+     '    acc = next((r for r in rows if r["key"] == "acc_strict"), None) or \\\n',
+     "    acc = None or \\\n"),
+    ("no correction for comparing many runs", "src/grpo/experiment.py",
+     'zip(done, holm([r["p_value"] for r in done]), strict=True)',
+     'zip(done, [r["p_value"] for r in done], strict=True)'),
+    ("evaluation sampled with the training seed", "src/grpo/evaluation/heldout.py",
+     "set_seed(cfg.evaluation.seed)", "set_seed(cfg.experiment.seed)"),
+    ("sweep reuses a model loaded under another seed", "src/grpo/experiment.py",
+     'MODEL_KEYS = ("model", "experiment.seed")', 'MODEL_KEYS = ("model",)'),
     ("stop detection uses only the tokenizer EOS", "src/grpo/algorithm/step.py",
-     "true_lengths(seqs, plen, policy.stop_token_ids())",
-     "true_lengths(seqs, plen, policy.tokenizer.eos_token_id)"),
+     "lengths = true_lengths(seqs, plen, stop_ids)",
+     "lengths = true_lengths(seqs, plen, policy.tokenizer.eos_token_id)"),
 ]
 
 
@@ -103,7 +118,7 @@ def main() -> int:
                 continue
             f.write_text(src.replace(old, new))
             env = {**os.environ, "PYTHONPATH": str(work / "src")}
-            r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider"],
+            r = subprocess.run([sys.executable, "-m", "pytest", *PYTEST_ARGS],
                                cwd=work, capture_output=True, text=True, env=env)
             first = next((ln for ln in r.stdout.splitlines() if ln.startswith("FAILED")), "")
             caught = r.returncode != 0

@@ -25,6 +25,10 @@ RUN6_DIFFERENCES = {("task", "version"): (2, 1),
                     ("model", "lora_dropout"): (0.0, 0.05),
                     ("sampling", "top_p"): (1.0, 0.95),
                     ("sampling", "inherit_model_defaults"): (False, True),
+                    ("task", "size"): (650, 500),
+                    ("task", "dedup_eval"): (True, False),
+                    ("evaluation", "n"): (200, 60),
+                    ("evaluation", "k_questions"): (60, 0),
                     ("evaluation", "decoding"): ("on-policy", "legacy")}
 
 
@@ -32,7 +36,7 @@ def test_run6_differs_from_base_only_where_it_reproduces_run6():
     base, run6 = load_config(ROOT / "configs/base.yaml").to_dict(), \
         load_config(ROOT / "configs/run6.yaml").to_dict()
     for (section, key), (b, r) in RUN6_DIFFERENCES.items():
-        if section == "evaluation":
+        if (section, key) == ("evaluation", "decoding"):
             assert base[section][key]["inherit_model_defaults"] is False
             assert run6[section][key]["inherit_model_defaults"] is True
             assert run6[section][key]["top_p"] == 0.95

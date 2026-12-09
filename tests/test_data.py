@@ -90,11 +90,35 @@ def test_schedule_matches_the_original_and_stays_in_the_pool():
     assert all(0 <= i < 400 for i in s) and len(set(s)) == 56
 
 
-def test_eval_indices_are_the_first_held_out_questions():
-    t = FinancialTask(size=500, train_pool=400)
+def test_eval_indices_are_the_first_held_out_questions_without_dedup():
+    """Run 6's test set: the first 60 held-out questions, repeats included."""
+    t = FinancialTask(size=500, train_pool=400, version=1, dedup_eval=False)
     assert t.eval_indices(60) == list(range(400, 460))
     with pytest.raises(ValueError):
         t.eval_indices(101)
+
+
+def test_held_out_questions_never_repeat_a_training_question():
+    """Regression: 7 of Run 6's 60 test questions repeated a training question word
+    for word (2 of them were trained on in Run 6's schedule)."""
+    t = FinancialTask(size=650, train_pool=400)
+    train = {t.question_key(t[i]) for i in range(400)}
+    held = t.heldout_indices()
+    keys = [t.question_key(t[i]) for i in held]
+    assert not set(keys) & train and len(set(keys)) == len(keys)
+    run6 = FinancialTask(size=500, train_pool=400, version=1)
+    assert sorted(set(range(400, 460)) - set(run6.heldout_indices())) == \
+        [408, 415, 420, 433, 450, 452, 456]
+    assert len(held) >= 200                    # base.yaml evaluates 200 questions
+    with pytest.raises(ValueError, match="repeats of training questions"):
+        t.eval_indices(len(held) + 1)
+
+
+def test_strict_accuracy_requires_the_answer_contract():
+    t = FinancialTask(size=10, train_pool=8)
+    s = dict(t[0], answer=8.7, answer_type="dollar")
+    assert t.is_correct("Final answer: 8.7", s) and not t.is_correct_strict("Final answer: 8.7", s)
+    assert t.is_correct_strict("Answer: 8.7", s)
 
 
 def test_task_registry_and_builder():

@@ -54,7 +54,7 @@ def _require(cond: bool, msg: str) -> None:
 class ExperimentConfig:
     name: str = "run"                 # run directory name (defaults to the config file's stem)
     output_dir: str = "results"       # runs are written to <output_dir>/<name>/
-    seed: int = 42                    # seeds training RNG (sampling, dropout)
+    seed: int = 42                    # training RNG: rollout sampling, LoRA A initialisation
 
 
 @dataclass(frozen=True)
@@ -83,6 +83,7 @@ class TaskConfig:
     train_pool: int = 400             # indices [0, train_pool) train; the rest are held out
     seed: int = 42                    # dataset generator seed
     tolerance: Dict[str, float] = field(default_factory=dict)   # per answer type overrides
+    dedup_eval: bool = True           # skip held-out questions that repeat a training question
 
     def __post_init__(self) -> None:
         _require(0 < self.train_pool < self.size, "task.train_pool must be inside (0, task.size)")
@@ -186,6 +187,11 @@ class EvaluationConfig:
     # how training explores never moves the yardstick. Greedy uses max_new_tokens and
     # repetition_penalty; pass@k and the probes' samples use all of it.
     decoding: SamplingConfig = field(default_factory=SamplingConfig)
+    k_questions: int = 60             # pass@k on the first k_questions only (0 = all n): on a
+                                      # T4, sampling k answers costs several greedy evaluations
+    seed: int = 42                    # pass@k sampling. Separate from experiment.seed, so every
+                                      # training seed is measured with the same draws and a seed
+                                      # sweep shares one base-model evaluation
     telemetry_lam: float = 0.3        # FIXED partial-credit measurement stick: never vary it
     telemetry_kappa: float = 0.2      # between runs that are compared
     probes: bool = True               # run the base-vs-trained question probe after training
@@ -194,6 +200,7 @@ class EvaluationConfig:
     def __post_init__(self) -> None:
         _require(self.n >= 1, "evaluation.n must be >= 1")
         _require(self.k >= 0, "evaluation.k must be >= 0")
+        _require(self.k_questions >= 0, "evaluation.k_questions must be >= 0")
 
 
 @dataclass(frozen=True)

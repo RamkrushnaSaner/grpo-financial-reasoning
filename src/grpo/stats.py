@@ -7,7 +7,7 @@ not at two independent proportions.
 from __future__ import annotations
 
 import math
-from typing import Dict, Optional, Sequence
+from typing import Dict, List, Optional, Sequence
 
 import numpy as np
 
@@ -67,3 +67,32 @@ def paired_bootstrap_ci(before: Sequence[float], after: Sequence[float], n_boot:
     means = d[rng.integers(0, d.size, size=(n_boot, d.size))].mean(axis=1)
     lo, hi = np.percentile(means, [(1 - level) / 2 * 100, (1 + level) / 2 * 100])
     return dict(n=int(d.size), mean_diff=float(d.mean()), ci_low=float(lo), ci_high=float(hi))
+
+
+def holm(p_values: Sequence[Optional[float]]) -> List[Optional[float]]:
+    """Holm-Bonferroni adjusted p-values, in the input order (None passes through).
+
+    Comparing m runs with the base model is m tests: at alpha = 0.05 each, the
+    chance that at least one looks significant by luck grows with m (about 23%
+    for 5 runs). Holm controls that family-wise error and is never less powerful
+    than plain Bonferroni: sort ascending, multiply the i-th smallest by (m - i),
+    keep the sequence non-decreasing, cap at 1."""
+    idx = [i for i, p in enumerate(p_values) if p is not None]
+    m = len(idx)
+    out: List[Optional[float]] = [None] * len(p_values)
+    running = 0.0
+    for rank, i in enumerate(sorted(idx, key=lambda j: p_values[j])):
+        running = max(running, min(1.0, (m - rank) * float(p_values[i])))
+        out[i] = running
+    return out
+
+
+def mean_sd(values: Sequence[float]) -> Dict[str, float]:
+    """Mean, sample standard deviation (ddof=1; nan for one value), min and max."""
+    v = np.asarray([float(x) for x in values], dtype=float)
+    if v.size == 0:
+        return dict(n=0, mean=float("nan"), sd=float("nan"), min=float("nan"),
+                    max=float("nan"))
+    return dict(n=int(v.size), mean=float(v.mean()),
+                sd=float(v.std(ddof=1)) if v.size > 1 else float("nan"),
+                min=float(v.min()), max=float(v.max()))

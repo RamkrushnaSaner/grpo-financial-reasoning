@@ -152,8 +152,9 @@ class FinancialTask(Task):
     name = "financial"
 
     def __init__(self, size: int = 500, seed: int = 42, train_pool: int = 400, version: int = 2,
-                 tolerance: Optional[Dict[str, float]] = None):
+                 tolerance: Optional[Dict[str, float]] = None, dedup_eval: bool = True):
         self.version = version
+        self.dedup_eval = dedup_eval
         self.tolerance = {**TOLERANCE, **(tolerance or {})}
         self.samples = generate(size, seed, version)
         if not 0 < train_pool < size:
@@ -163,7 +164,7 @@ class FinancialTask(Task):
     @classmethod
     def from_config(cls, cfg) -> "FinancialTask":
         return cls(size=cfg.size, seed=cfg.seed, train_pool=cfg.train_pool,
-                   version=cfg.version, tolerance=cfg.tolerance)
+                   version=cfg.version, tolerance=cfg.tolerance, dedup_eval=cfg.dedup_eval)
 
     def messages(self, sample: Sample) -> List[dict]:
         return build_messages(sample)
