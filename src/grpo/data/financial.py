@@ -29,7 +29,19 @@ import numpy as np
 from .base import TASKS, Sample, Task
 from .financial_probes import PROBES
 
+# ------------------------------------------------------------------ tolerance
+# "relative" (default since 2.1): correct when |pred - answer| <= max(REL_TOLERANCE * |answer|,
+# floor). 0.5% absorbs rounding (every label is the shown numbers' result to two decimals, so
+# an exact or two-decimal answer is always accepted) but not arithmetic: probe A4's 5.184 for
+# 5.088 is 1.9% off. The floor only matters near zero, e.g. a 0.4% growth rate.
+# "absolute" is the Run 6 rule: +/-0.5 points, +/-$0.10, ... whatever the answer's size, which
+# credited 99% of projections computed with a growth rate one point off (tools/tolerance_study.py).
+TOLERANCE_MODES = ("relative", "absolute")
+REL_TOLERANCE = 0.005
+TOLERANCE_FLOOR: Dict[str, float] = {"percentage": 0.05, "dollar": 0.005, "ratio": 0.005,
+                                     "integer": 0.0}
 TOLERANCE: Dict[str, float] = {"percentage": 0.5, "dollar": 0.1, "ratio": 0.01, "integer": 0.0}
+_FLOAT_SLACK = 1e-9     # so an answer exactly on the bound is not rejected by float rounding
 
 # ------------------------------------------------------------------ output contract
 ANSWER_TAG = "Answer:"
@@ -63,10 +75,20 @@ def has_answer_tag(text: str) -> bool:
     return ANSWER_TAG in text
 
 
-def verify_answer(predicted, ground_truth, answer_type, tolerance: Optional[Dict] = None) -> float:
-    """1.0 if ``predicted`` matches within the type's absolute tolerance, else 0.0.
+def verify_answer(predicted, ground_truth, answer_type, tolerance: Optional[Dict] = None,
+                  mode: str = "relative", rel: float = REL_TOLERANCE) -> float:
+    """1.0 if ``predicted`` matches ``ground_truth``, else 0.0.
+
+    ``mode="relative"``: within ``max(rel * |truth|, floor)``, the floor per answer
+    type from ``tolerance`` (default ``TOLERANCE_FLOOR``). ``mode="absolute"``:
+    within the type's fixed tolerance from ``tolerance`` (default ``TOLERANCE``),
+    the Run 6 rule. Integers match after rounding in both modes.
+
     None-safe and NaN-safe; never raises (an exception inside a rollout loop
-    looks like a hang, not an error)."""
+    looks like a hang, not an error).
+    """
+    if mode not in TOLERANCE_MODES:
+        raise ValueError(f"tolerance mode must be one of {TOLERANCE_MODES}, got {mode!r}")
     if predicted is None or ground_truth is None:
         return 0.0
     try:
@@ -77,8 +99,12 @@ def verify_answer(predicted, ground_truth, answer_type, tolerance: Optional[Dict
         return 0.0
     if answer_type == "integer":
         return 1.0 if round(p) == round(g) else 0.0
-    tol = (tolerance or TOLERANCE).get(answer_type, TOLERANCE.get(answer_type, 0.01))
-    return 1.0 if abs(p - g) <= tol else 0.0
+    if mode == "absolute":
+        tol = (tolerance or TOLERANCE).get(answer_type, TOLERANCE.get(answer_type, 0.01))
+        return 1.0 if abs(p - g) <= tol else 0.0
+    floor = (tolerance or TOLERANCE_FLOOR).get(answer_type,
+                                               TOLERANCE_FLOOR.get(answer_type, 0.005))
+    return 1.0 if abs(p - g) <= max(rel * abs(g), floor) + _FLOAT_SLACK else 0.0
 
 
 # ------------------------------------------------------------------ generator
@@ -152,10 +178,15 @@ class FinancialTask(Task):
     name = "financial"
 
     def __init__(self, size: int = 500, seed: int = 42, train_pool: int = 400, version: int = 2,
-                 tolerance: Optional[Dict[str, float]] = None, dedup_eval: bool = True):
+                 tolerance: Optional[Dict[str, float]] = None, dedup_eval: bool = True,
+                 tolerance_mode: str = "relative", rel_tolerance: float = REL_TOLERANCE):
+        if tolerance_mode not in TOLERANCE_MODES:
+            raise ValueError(f"tolerance_mode must be one of {TOLERANCE_MODES}")
         self.version = version
         self.dedup_eval = dedup_eval
-        self.tolerance = {**TOLERANCE, **(tolerance or {})}
+        self.tolerance_mode, self.rel_tolerance = tolerance_mode, rel_tolerance
+        base = TOLERANCE_FLOOR if tolerance_mode == "relative" else TOLERANCE
+        self.tolerance = {**base, **(tolerance or {})}
         self.samples = generate(size, seed, version)
         if not 0 < train_pool < size:
             raise ValueError("train_pool must be inside (0, size)")
@@ -164,7 +195,8 @@ class FinancialTask(Task):
     @classmethod
     def from_config(cls, cfg) -> "FinancialTask":
         return cls(size=cfg.size, seed=cfg.seed, train_pool=cfg.train_pool,
-                   version=cfg.version, tolerance=cfg.tolerance, dedup_eval=cfg.dedup_eval)
+                   version=cfg.version, tolerance=cfg.tolerance, dedup_eval=cfg.dedup_eval,
+                   tolerance_mode=cfg.tolerance_mode, rel_tolerance=cfg.rel_tolerance)
 
     def messages(self, sample: Sample) -> List[dict]:
         return build_messages(sample)
@@ -174,7 +206,7 @@ class FinancialTask(Task):
 
     def verify(self, pred, sample: Sample) -> bool:
         return verify_answer(pred, sample.get("answer"), sample.get("answer_type"),
-                             self.tolerance) == 1.0
+                             self.tolerance, self.tolerance_mode, self.rel_tolerance) == 1.0
 
     def follows_format(self, text: str) -> bool:
         return has_answer_tag(text)

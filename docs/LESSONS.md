@@ -29,8 +29,9 @@ Almost every failure in this project was **silent**: training ran, curves moved,
 | 20 | rollouts and evaluation inherited the model's own sampling defaults | `generate` was called with temperature and top-p only; Hugging Face filled in the rest from Qwen2.5-Instruct's `generation_config` (top-k and a repetition penalty), so training sampled from a filtered distribution the loss never sees (off-policy) and "greedy" evaluation carried a repetition penalty. Nothing failed; the numbers simply came from a different procedure than the one documented | every decoding setting passed explicitly (`sampling`, `evaluation.decoding`); `inherit_model_defaults` reproduces the old calls |
 | 21 | the reference-policy check (test 7) ran in train mode | it runs right after training; with LoRA dropout, two passes of the same weights differ at random, so a reference that silently returned the policy would still look different and pass | eval mode inside the check |
 | 22 | 7 of the 60 held-out questions in Run 6 repeated a training question word for word | questions are held out by index, and random draws from four small templates repeat; a repeat looks like any other test question, but answering it can be memory rather than skill | `task.dedup_eval` skips held-out questions whose text repeats a training question |
+| 23 | the answer tolerance credited wrong arithmetic | a fixed ±$0.10 is 4% of a $2.5B answer but 0.7% of a $15B one; every test passed because the labels themselves were within tolerance, and a credited slip looks exactly like a correct answer in the accuracy number | `task.tolerance_mode: relative` (0.5% of the label); `tools/tolerance_study.py` measures both rules |
 
-Bugs 13 and 14 were found while building the first repository; 15–19 during the v2.0.0 refactor; 20–22 in the post-release audit.
+Bugs 13 and 14 were found while building the first repository; 15–19 during the v2.0.0 refactor; 20–23 in the post-release audit.
 
 ## Claims falsified by the project's own experiments
 

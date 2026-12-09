@@ -54,6 +54,21 @@ settings.
   so runs that differ only in their training seed share one base-model
   evaluation.
 
+**Answer checking**
+- Answers are correct within 0.5% of the label (`task.tolerance_mode:
+  relative`, `task.rel_tolerance`), with a small floor near zero (±0.05 points
+  for a percentage). The fixed tolerances of Run 6 (±$0.10, ±0.5 points) were
+  up to 4% of a small answer: they credited probe A4's 4.8 × 1.06 = 5.184 for
+  5.088, 99% of projections computed with a growth rate one point off and 98%
+  of sums 0.1 off. Under the new rule those slips are all rejected, and every
+  correct answer, exact or rounded to two decimals, still passes.
+  One rounding is now rejected: projections rounded to one decimal ($2.5B for
+  $2.53B). `tools/tolerance_study.py` prints both rules side by side;
+  `run6.yaml` keeps the absolute rule (`tolerance_mode: absolute`) and scores
+  exactly as before (0 differences in 23,500 checks).
+  The tolerance is shared by the reward and the evaluation, so base-model
+  numbers under `base.yaml` change again.
+
 **Comparing runs**
 - `grpo sweep CONFIG ... --seeds 1 2 3` runs each config once per training seed
   (directories `<name>_s<seed>`); `make noise-floor` does this for `base.yaml`.
@@ -78,7 +93,7 @@ settings.
   on a Colab T4, and writes one summary JSON to Google Drive.
 
 **Testing**
-- 28 mutations (6 new). Two entries had gone stale when the step was edited for
+- 31 mutations (9 new). Two entries had gone stale when the step was edited for
   telemetry; `test_every_mutation_still_applies` now fails fast when that happens.
 - Every maintained notebook's Python cells must compile, and the `grpo`
   commands and configs they name must exist.

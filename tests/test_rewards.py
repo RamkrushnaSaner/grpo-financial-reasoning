@@ -56,7 +56,8 @@ def test_validation_suite_passes_and_rejects_unsafe_lambda():
 def test_graded_values():
     g = lambda p: graded_score(p, TRUTH, TASK.verify, 0.3, 0.2)
     assert g(39.0) == 1.0
-    assert g(38.7) == 1.0                                         # within tolerance
+    assert g(38.9) == 1.0                                         # within 0.5% of 39
+    assert abs(g(38.7) - 0.2887) < 1e-3                           # 0.77% off: partial credit
     assert abs(g(37.33) - 0.2422) < 1e-3
     assert g(256.5) < 1e-6
     assert g(float("nan")) == 0.0 and g(None) == 0.0

@@ -2,7 +2,7 @@
 
 **A small, verified, modular implementation of Group Relative Policy Optimization (the RL algorithm behind DeepSeekMath and DeepSeek-R1), applied to verifiable financial reasoning on Qwen2.5-0.5B-Instruct.**
 
-![python](https://img.shields.io/badge/python-3.10%2B-blue) ![pytorch](https://img.shields.io/badge/pytorch-2.1%2B-ee4c2c) ![license](https://img.shields.io/badge/license-MIT-green) ![tests](https://img.shields.io/badge/tests-189-brightgreen)
+![python](https://img.shields.io/badge/python-3.10%2B-blue) ![pytorch](https://img.shields.io/badge/pytorch-2.1%2B-ee4c2c) ![license](https://img.shields.io/badge/license-MIT-green) ![tests](https://img.shields.io/badge/tests-192-brightgreen)
 
 No TRL and no wrappers: rollouts, rewards, group-relative advantages, the clipped surrogate, the KL penalty to a reference policy and the update are written out and tested. Tasks, reward components, advantage estimators, losses and model loaders are registered by name and chosen in a YAML file, so a new experiment changes one block of config and at most one function. It trains on a free Colab T4 in about 16 minutes.
 
@@ -131,8 +131,8 @@ Every setting is in [`configs/base.yaml`](configs/base.yaml) with a comment. Oth
 
 | config | purpose |
 |---|---|
-| `base.yaml` | the Run 6 method with every correction since: dataset version 2, on-policy sampling, evaluation's own decoding, LoRA dropout 0, 200 test questions with no repeats of training questions; the starting point for new experiments |
-| `run6.yaml` | reproduces the reported run, including its known issues (dataset version 1, inherited decoding defaults, LoRA dropout 0.05, 60 test questions of which 7 repeat a training question) |
+| `base.yaml` | the Run 6 method with every correction since: dataset version 2, on-policy sampling, evaluation's own decoding, LoRA dropout 0, 200 test questions with no repeats of training questions, answers checked to within 0.5%; the starting point for new experiments |
+| `run6.yaml` | reproduces the reported run, including its known issues (dataset version 1, inherited decoding defaults, LoRA dropout 0.05, 60 test questions of which 7 repeat a training question, fixed tolerances of ±0.5 points and ±$0.10) |
 | `gated.yaml` | `base.yaml` with `correct_gated` (no parser fallback); not yet validated |
 | `smoke.yaml` | ~5-minute GPU check of every stage |
 | `cpu_smoke.yaml` | seconds on any CPU with the tiny model; used by `make check` and CI |
@@ -229,14 +229,17 @@ The same pattern covers tasks (`grpo.data.TASKS`), reward components (`grpo.rewa
 | evaluation sampled with the training seed | `test_evaluation_seeds_its_own_sampling` |
 | a sweep reuses a model loaded under another seed | `test_training_seed_does_not_move_the_baseline` |
 | the phase 0 sampling gap compares the filtered distribution with itself (always 0) | `test_sampling_gap_is_zero_on_policy_and_measures_inherited_filters` |
+| absolute answer tolerance by default (credits 5.184 for 5.088) | `test_tolerance_settings_reach_the_task` |
+| relative tolerance that ignores the answer's size | `test_verify_answer_relative_tolerance_and_safety` |
+| configs cannot choose the tolerance rule | `test_configs_choose_the_tolerance_rule` |
 
-28 of 28 mutations make the suite fail (`make mutation` reruns the check; `test_every_mutation_still_applies` fails fast if a refactor retires one). The golden test (`test_update_matches_the_original_implementation`) additionally catches every mutation of the update itself, on both AVX-512 and generic CPU kernels.
+31 of 31 mutations make the suite fail (`make mutation` reruns the check; `test_every_mutation_still_applies` fails fast if a refactor retires one). The golden test (`test_update_matches_the_original_implementation`) additionally catches every mutation of the update itself, on both AVX-512 and generic CPU kernels.
 
 ---
 
 ## Known gaps
 
-Before the next experiment: run the GPU path once after the refactor ([`notebooks/phase0_t4_diagnostics.ipynb`](notebooks/phase0_t4_diagnostics.ipynb): `make smoke`, `grpo diagnose`, `make reproduce`, about 2 hours on a T4) and pin `model.revision` to the commit it reports; measure the noise floor (`make noise-floor`); train `gated.yaml` with the same seeds; decide on the answer tolerance (±$0.10 credited a wrong multiplication). Method limitations that are deliberately unchanged (one question per update, std-normalised advantages, per-answer length normalisation) have extension points ready. Full list: [`docs/TECH_DEBT.md`](docs/TECH_DEBT.md). Lessons and falsified claims: [`docs/LESSONS.md`](docs/LESSONS.md).
+Before the next experiment: run the GPU path once after the refactor ([`notebooks/phase0_t4_diagnostics.ipynb`](notebooks/phase0_t4_diagnostics.ipynb): `make smoke`, `grpo diagnose`, `make reproduce`, about 2 hours on a T4) and pin `model.revision` to the commit it reports; measure the noise floor (`make noise-floor`); train `gated.yaml` with the same seeds. Method limitations that are deliberately unchanged (one question per update, std-normalised advantages, per-answer length normalisation) have extension points ready. Full list: [`docs/TECH_DEBT.md`](docs/TECH_DEBT.md). Lessons and falsified claims: [`docs/LESSONS.md`](docs/LESSONS.md).
 
 ---
 

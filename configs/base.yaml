@@ -32,8 +32,12 @@ task:
   size: 650                   # questions 0..499 are identical for any size >= 500
   train_pool: 400             # questions 0..399 train, 400..649 held out
   seed: 42
-  tolerance: {}               # per answer type overrides, e.g. {dollar: 0.01}; defaults:
-                              # percentage 0.5, dollar 0.1, ratio 0.01, integer exact
+  tolerance_mode: relative    # correct when within max(rel_tolerance x |answer|, floor);
+                              # absolute = Run 6's fixed +/-0.5 points / +/-$0.10, which
+                              # credited 4.8 x 1.06 = 5.184 for 5.088
+  rel_tolerance: 0.005        # 0.5%: absorbs rounding to two decimals, not arithmetic slips
+  tolerance: {}               # per answer type overrides of the floor near zero; defaults:
+                              # percentage 0.05, dollar 0.005, ratio 0.005, integer exact
   dedup_eval: true            # skip held-out questions that repeat a training question
                               # (231 of the 250 held-out questions remain)
 

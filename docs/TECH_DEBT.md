@@ -30,12 +30,16 @@ the output contract; in Run 6 format compliance fell 61.7% → 20.0%.
 `configs/gated.yaml` (`correct_gated`) closes it but has never been trained.
 *Action:* `grpo sweep configs/base.yaml configs/gated.yaml --seeds 1 2 3`.
 
-**A4. The tolerance credits wrong arithmetic.** Dollar answers are accepted
-within ±0.10 and percentages within ±0.5 points, absolute. Probe A4 was scored
-correct for 4.8 × 1.06 = 5.184 (true 5.088). *Action:* decide on a tighter or
-relative tolerance (`task.tolerance`) before the next comparison; it changes
-both the reward and the evaluation metric, so compare runs only at equal
-tolerance (the fingerprint already enforces this for cached stages).
+**A4. Projections rounded to one decimal count as wrong.** The relative
+tolerance (fixed in 2.1, below) accepts answers within 0.5% of the label, so
+$2.5B for $2.53B (1.2% off) fails; this affects 53 of the 153 projection
+questions if the model rounds them that way. It is deliberate: at that
+precision a correct answer and one computed with the growth rate a point off
+can be the same number, and accepting coarser answers would let the policy
+raise its reward by being vaguer. *Action:* re-score the base model's answers from
+the Phase 0 run (texts in `<output_dir>/_baselines/*.json`) to see how often
+it rounds projections to one decimal; if often, make the dataset ask for two
+decimals rather than loosen the tolerance.
 
 ## B. Method limitations (deliberately unchanged; extension points exist)
 
@@ -105,6 +109,7 @@ numbers; its provenance note lists them.
 | Headline accuracy credited answers outside the output contract | strict accuracy (correct and `Answer: <number>`) is the primary metric and the verdict; lenient is reported next to it |
 | Several runs each tested at p < 0.05 with no correction | the summary adds Holm-adjusted p-values across the runs in the table |
 | No way to measure seed noise | `grpo sweep ... --seeds` and `make noise-floor`: mean, sd and range across seeds; seeds share one baseline via `evaluation.seed` |
+| Fixed answer tolerances (±$0.10, ±0.5 points) credited wrong arithmetic: probe A4's 5.184 for 5.088, and 99% of projections computed with a growth rate one point off | `task.tolerance_mode: relative`: within 0.5% of the label, with a small floor near zero; all exact and two-decimal answers still pass (`tools/tolerance_study.py`) |
 
 ## Fixed in v2.0.0
 

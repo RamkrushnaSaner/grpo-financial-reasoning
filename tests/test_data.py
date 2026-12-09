@@ -5,7 +5,14 @@ import re
 import pytest
 
 from grpo.config import TaskConfig
-from grpo.data import TASKS, FinancialTask, build_task, generate, verify_answer
+from grpo.data import (
+    TASKS,
+    TOLERANCE_FLOOR,
+    FinancialTask,
+    build_task,
+    generate,
+    verify_answer,
+)
 
 # sha256 of the 500-question dataset produced by the ORIGINAL generator (seed 42),
 # recorded before the refactor. Version 1 must reproduce it exactly.
@@ -27,9 +34,11 @@ def _implied(s):
     return sum(float(x) for x in re.findall(r"=\$(\d+(?:\.\d+)?)B", c))
 
 
-def _inconsistent(samples):
+def _inconsistent(samples, mode="absolute"):
+    """Labels the shown numbers do not give, within the tolerance of ``mode``. The
+    version 1 counts in the docs were measured with Run 6's absolute rule."""
     return [i for i, s in enumerate(samples)
-            if not verify_answer(_implied(s), s["answer"], s["answer_type"])]
+            if not verify_answer(_implied(s), s["answer"], s["answer_type"], mode=mode)]
 
 
 def test_version1_reproduces_the_original_dataset_exactly():
@@ -50,7 +59,7 @@ def test_version2_asks_the_same_questions_with_consistent_labels():
     v1, v2 = generate(500, 42, version=1), generate(500, 42, version=2)
     assert [(s["context"], s["question"], s["qtype"]) for s in v1] == \
         [(s["context"], s["question"], s["qtype"]) for s in v2]
-    assert _inconsistent(v2) == []
+    assert _inconsistent(v2) == [] and _inconsistent(v2, "relative") == []
     assert v2[412]["answer"] == 20.0
 
 
@@ -66,21 +75,87 @@ def test_unknown_version_rejected():
         generate(5, 42, version=3)
 
 
-def test_verify_answer_tolerance_and_safety():
-    assert verify_answer(21.3, 21.1, "percentage") == 1.0
-    assert verify_answer(21.7, 21.1, "percentage") == 0.0
-    assert verify_answer(8.45, 8.4, "dollar") == 1.0
+def test_verify_answer_relative_tolerance_and_safety():
+    assert verify_answer(21.2, 21.1, "percentage") == 1.0        # 0.47% off
+    assert verify_answer(21.3, 21.1, "percentage") == 0.0        # 0.95% off
+    assert verify_answer(5.088, 5.09, "dollar") == 1.0           # probe A4, right arithmetic
+    assert verify_answer(5.184, 5.09, "dollar") == 0.0           # probe A4, 4.8 x 1.08
+    assert verify_answer(0.04, 0.0, "percentage") == 1.0         # the floor near zero
+    assert verify_answer(0.06, 0.0, "percentage") == 0.0
+    assert verify_answer(-12.0, -12.05, "percentage") == 1.0     # sign-safe
+    assert verify_answer(12.05, -12.05, "percentage") == 0.0
     assert verify_answer(80.4, 80, "integer") == 1.0
     for bad in [None, "abc", float("nan"), float("inf")]:
         assert verify_answer(bad, 5.0, "dollar") == 0.0
     assert verify_answer(5.0, None, "dollar") == 0.0
+    with pytest.raises(ValueError):
+        verify_answer(5.0, 5.0, "dollar", mode="loose")
 
 
-def test_tolerance_override_changes_verification():
-    loose = FinancialTask(size=10, train_pool=8)
-    tight = FinancialTask(size=10, train_pool=8, tolerance={"dollar": 0.01})
+def test_verify_answer_absolute_mode_is_the_run6_rule():
+    assert verify_answer(21.3, 21.1, "percentage", mode="absolute") == 1.0
+    assert verify_answer(21.7, 21.1, "percentage", mode="absolute") == 0.0
+    assert verify_answer(8.45, 8.4, "dollar", mode="absolute") == 1.0
+    assert verify_answer(5.184, 5.09, "dollar", mode="absolute") == 1.0   # the A4 credit
+
+
+def test_tolerance_settings_reach_the_task():
     s = {"answer": 5.09, "answer_type": "dollar"}
-    assert loose.verify(5.184, s) and not tight.verify(5.184, s)     # the A4 probe case
+    assert not FinancialTask(size=10, train_pool=8).verify(5.184, s)
+    assert FinancialTask(size=10, train_pool=8, tolerance_mode="absolute").verify(5.184, s)
+    assert FinancialTask(size=10, train_pool=8, rel_tolerance=0.02).verify(5.184, s)
+    assert not FinancialTask(size=10, train_pool=8, tolerance_mode="absolute",
+                             tolerance={"dollar": 0.01}).verify(5.184, s)
+    zero = {"answer": 0.0, "answer_type": "percentage"}
+    assert FinancialTask(size=10, train_pool=8, tolerance={"percentage": 0.2}).verify(0.15, zero)
+    with pytest.raises(ValueError):
+        FinancialTask(size=10, train_pool=8, tolerance_mode="loose")
+
+
+def test_configs_choose_the_tolerance_rule():
+    """base.yaml checks answers with the relative rule; run6.yaml keeps Run 6's."""
+    from grpo.config import load_config
+    a4 = {"answer": 5.09, "answer_type": "dollar"}
+    assert not build_task(load_config("configs/base.yaml").task).verify(5.184, a4)
+    assert build_task(load_config("configs/run6.yaml").task).verify(5.184, a4)
+
+
+def _slips(s):
+    """Wrong arithmetic a model plausibly makes on each template."""
+    c, q, exact = s["context"], s["qtype"], _implied(s)
+    out = [exact * 1.01, exact * 0.99]                           # any answer 1% off
+    if q == "projection":                                        # A4: the rate off by a point
+        cur = float(re.findall(r"\$(\d+(?:\.\d+)?)B", c)[0])
+        pct = float(re.findall(r"(\d+)% annual", c)[0])
+        out += [cur * (1 + (pct + d) / 100) for d in (-2, -1, 1, 2)]
+    if q == "margin":
+        out += [exact + 0.3, exact - 0.3]
+    if q == "comparison":
+        out += [exact + 0.1001, exact - 0.1001]
+    return out
+
+
+def test_relative_tolerance_absorbs_rounding_but_not_arithmetic():
+    """Measured on base.yaml's 650 questions (tools/tolerance_study.py prints the
+    full table). Correct answers, exact or rounded to two decimals, always pass;
+    plausible slips almost never do. Run 6's absolute rule credited 99% of
+    projections computed with a growth rate one point off."""
+    rel = FinancialTask(size=650, train_pool=400)
+    absolute = FinancialTask(size=650, train_pool=400, tolerance_mode="absolute")
+    for s in rel.samples:
+        assert rel.verify(_implied(s), s) and rel.verify(round(_implied(s), 2), s)
+    slips = [(p, s) for s in rel.samples for p in _slips(s)]
+    accepted = [(p, s) for p, s in slips if rel.verify(p, s)]
+    # The only slips accepted lie within the 0.05-point floor (a 1% miss on a growth
+    # rate below about 5%), where a slip is as close as rounding to one decimal.
+    assert len(accepted) / len(slips) < 0.02
+    assert all(abs(p - s["answer"]) <= TOLERANCE_FLOOR["percentage"] + 1e-9
+               for p, s in accepted)
+    assert sum(absolute.verify(p, s) for p, s in slips) / len(slips) > 0.5
+    proj = [s for s in rel.samples if s["qtype"] == "projection"]
+    one_pt = [(_slips(s)[4], s) for s in proj]                  # rate one point too high
+    assert not any(rel.verify(p, s) for p, s in one_pt)
+    assert sum(absolute.verify(p, s) for p, s in one_pt) / len(one_pt) > 0.95
 
 
 def test_schedule_matches_the_original_and_stays_in_the_pool():
