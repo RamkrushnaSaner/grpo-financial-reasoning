@@ -1,4 +1,4 @@
-.PHONY: help install install-gpu test lint validate check mutation smoke reproduce base gated ablations noise-floor clean
+.PHONY: help install install-gpu test lint validate check mutation smoke reproduce base gated ablations noise-floor diagnose clean
 
 help:               ## list targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -26,6 +26,9 @@ mutation:           ## reintroduce every historical bug; the suite must fail for
 
 smoke:              ## GPU, ~5 min: every stage on the real model
 	grpo run configs/smoke.yaml
+
+diagnose:           ## GPU, ~20 min: model commit, sampling gap, step speed, decoding effect
+	grpo diagnose configs/run6.yaml
 
 reproduce:          ## GPU: the reported run (Run 6), dataset v1
 	grpo run configs/run6.yaml

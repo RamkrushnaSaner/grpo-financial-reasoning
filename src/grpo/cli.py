@@ -7,6 +7,7 @@
                                           several configs (each once per seed), then a summary
     grpo summarize RUN_DIR ...            the summary table for finished runs
     grpo ask     CONFIG --question ...    one question through the base and trained policy
+    grpo diagnose CONFIG [--out FILE]     model commit, sampling gap, speed, decoding effect
 """
 from __future__ import annotations
 
@@ -60,7 +61,32 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--samples", type=int, default=0, help="also sample N answers for pass@k")
     p.add_argument("--sampled", action="store_true", help="sampled instead of greedy decoding")
     p.add_argument("--run-dir", help="trained run to load (default: the config's run directory)")
+
+    p = sub.add_parser("diagnose", help="measure the model and GPU before a long job (phase 0)")
+    _add_config(p)
+    p.add_argument("--out", help="JSON report (default: <output_dir>/diagnose_<name>.json)")
+    p.add_argument("--questions", type=int, default=4,
+                   help="training questions for the sampling gap (one group each)")
+    p.add_argument("--eval-questions", type=int, default=30,
+                   help="held-out questions for the evaluation-decoding check (0 skips it)")
+    p.add_argument("--no-speed", action="store_true", help="skip the timing of GRPO steps")
     return ap
+
+
+def cmd_diagnose(args) -> None:
+    from .config import load_config
+    from .diagnostics import diagnose, format_report
+    from .utils import save_json
+
+    cfg = load_config(args.config, args.overrides)
+    out = Path(args.out) if args.out else \
+        Path(cfg.experiment.output_dir) / f"diagnose_{cfg.experiment.name}.json"
+    report = diagnose(cfg, questions=args.questions, eval_questions=args.eval_questions,
+                      speed=not args.no_speed)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    save_json(report, out)
+    print(format_report(report))
+    print(f"\nwrote {out}")
 
 
 def cmd_validate() -> None:
@@ -123,6 +149,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(format_summary(summarize_runs([Path(d) for d in args.run_dirs])))
     elif args.command == "ask":
         cmd_ask(args)
+    elif args.command == "diagnose":
+        cmd_diagnose(args)
     return 0
 
 

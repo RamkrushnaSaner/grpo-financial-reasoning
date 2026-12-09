@@ -137,3 +137,44 @@ def test_legacy_decoding_inherits_the_models_defaults(tiny_qwen, tmp_path):
     policy.model.generation_config.top_k = 1
     sampled, _ = _decode_all(policy, cfg, _prompt(policy))
     assert len({tuple(r.tolist()) for r in sampled}) == 1
+
+
+# ---------------------------------------------------------------- grpo diagnose
+def test_sampling_gap_is_zero_on_policy_and_measures_inherited_filters(tiny_qwen, tmp_path):
+    """generate's raw logits are the policy (what the loss scores); its scores are
+    what it sampled from. With every filter off they are the same distribution;
+    with the model's own top-k and repetition penalty inherited, they are not."""
+    from grpo.data import build_task
+    from grpo.diagnostics import sampling_gap
+    name, _, _ = tiny_qwen
+    cfg = _cfg(tmp_path, name)
+    policy = load_policy(cfg.model)
+    task = build_task(cfg.task)
+    gc = policy.model.generation_config
+    gc.top_k, gc.repetition_penalty = 3, 1.3
+    on = sampling_gap(policy, task, cfg, n_questions=2)
+    assert on["on_policy"] and on["answer_tokens"] > 0
+    assert on["tv_mean"] == pytest.approx(0, abs=1e-6)
+    assert on["mass_cut_mean"] == 0 and on["kl_q_pi"] == pytest.approx(0, abs=1e-6)
+    legacy = cfg.with_overrides({"sampling.inherit_model_defaults": True})
+    off = sampling_gap(policy, task, legacy, n_questions=2)
+    assert not off["on_policy"]
+    assert off["mass_cut_mean"] > 0.5            # top-3 of a ~400-token random model
+    assert off["tv_mean"] >= off["mass_cut_mean"] - 1e-6 and off["kl_q_pi"] > 0
+    assert off["tokens_with_over_10pct_cut"] == pytest.approx(1.0)
+
+
+def test_diagnose_reports_the_inherited_repetition_penalty(tiny_qwen, tmp_path):
+    from grpo.data import build_task
+    from grpo.diagnostics import evaluation_decoding_effect, model_facts
+    name, _, _ = tiny_qwen
+    cfg = _cfg(tmp_path, name).with_overrides({"evaluation.decoding.inherit_model_defaults":
+                                               True})
+    policy = load_policy(cfg.model)
+    policy.model.generation_config.repetition_penalty = 1.3
+    assert model_facts(policy)["generation_config"]["repetition_penalty"] == 1.3
+    eff = evaluation_decoding_effect(policy, build_task(cfg.task), cfg, n=2)
+    assert eff["effective_repetition_penalty"] == 1.3
+    assert {"config", "plain greedy"} <= set(eff)
+    plain = evaluation_decoding_effect(policy, build_task(cfg.task), _cfg(tmp_path, name), n=2)
+    assert "plain greedy" not in plain and plain["effective_repetition_penalty"] == 1.0

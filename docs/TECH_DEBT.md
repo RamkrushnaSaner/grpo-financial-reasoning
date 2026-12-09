@@ -12,8 +12,10 @@ identical to the original on CPU, within float32 noise across CPU types
 and the real Hugging Face + peft path runs end to end on a tiny locally built
 Qwen2 (`tests/test_hf_integration.py`). Not exercised: 4-bit loading
 (bitsandbytes needs a GPU) and the real Qwen tokenizer and weights.
-*Action:* `make smoke` on a Colab T4, then `make reproduce` and check that the
-greedy accuracy and format numbers match Run 6 (16.7% → 43.3%, 61.7% → 20.0%).
+*Action:* run `notebooks/phase0_t4_diagnostics.ipynb` on a Colab T4: `make smoke`,
+`grpo diagnose` (pin the model commit it reports as `model.revision`), then
+`make reproduce`, and check that the greedy accuracy and format numbers match
+Run 6 (16.7% → 43.3%, 61.7% → 20.0%).
 
 **A2. The noise floor has not been measured.** `base.yaml` now evaluates 200
 deduplicated questions (fixed in 2.1, below), but no config has been run under

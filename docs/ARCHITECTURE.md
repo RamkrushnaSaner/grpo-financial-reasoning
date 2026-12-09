@@ -38,6 +38,7 @@ src/grpo/
   utils.py             seeding, JSON, file hashing
   validation.py        mathematical checks of the update (tests 1-7)
   experiment.py        run directories, manifests, cached stages, pipeline, sweep (configs x seeds)
+  diagnostics.py       phase 0: environment, model commit, sampling gap, step speed
   cli.py               the `grpo` command
 ```
 

@@ -2,7 +2,7 @@
 
 **A small, verified, modular implementation of Group Relative Policy Optimization (the RL algorithm behind DeepSeekMath and DeepSeek-R1), applied to verifiable financial reasoning on Qwen2.5-0.5B-Instruct.**
 
-![python](https://img.shields.io/badge/python-3.10%2B-blue) ![pytorch](https://img.shields.io/badge/pytorch-2.1%2B-ee4c2c) ![license](https://img.shields.io/badge/license-MIT-green) ![tests](https://img.shields.io/badge/tests-182-brightgreen)
+![python](https://img.shields.io/badge/python-3.10%2B-blue) ![pytorch](https://img.shields.io/badge/pytorch-2.1%2B-ee4c2c) ![license](https://img.shields.io/badge/license-MIT-green) ![tests](https://img.shields.io/badge/tests-189-brightgreen)
 
 No TRL and no wrappers: rollouts, rewards, group-relative advantages, the clipped surrogate, the KL penalty to a reference policy and the update are written out and tested. Tasks, reward components, advantage estimators, losses and model loaders are registered by name and chosen in a YAML file, so a new experiment changes one block of config and at most one function. It trains on a free Colab T4 in about 16 minutes.
 
@@ -103,10 +103,11 @@ src/grpo/
   tracking.py       run log and metrics.jsonl
   stats.py          pass@k, McNemar, paired bootstrap, Holm, window means
   validation.py     mathematical checks of the update
+  diagnostics.py    phase 0 measurements on the real model and GPU (`grpo diagnose`)
   cli.py            the `grpo` command
 tests/              CPU test suite (+ an optional Hugging Face integration test)
 docs/               ARCHITECTURE, METHOD, RESULTS, LESSONS, TECH_DEBT, LEARNING_NOTES
-notebooks/          quickstart_colab.ipynb; archive/grpo_master.ipynb (produced Run 6)
+notebooks/          quickstart_colab.ipynb; phase0_t4_diagnostics.ipynb; archive/grpo_master.ipynb (produced Run 6)
 ```
 
 ### What each module does
@@ -158,6 +159,7 @@ grpo run CONFIG [--set k=v ...] [--no-probes]   # one run
 grpo sweep CONFIG CONFIG ... [--set k=v ...]    # several runs, then a summary table
 grpo sweep CONFIG ... --seeds 1 2 3             # each config once per seed: the noise floor
 grpo summarize RUN_DIR RUN_DIR ...              # summary table of finished runs
+grpo diagnose CONFIG [--out FILE]               # model commit, sampling gap, step speed
 ```
 
 Each run writes `<output_dir>/<name>/` (the name defaults to the config file's stem): the resolved `config.yaml`, a `manifest.json` (settings fingerprints, library versions, git commit, command, hardware, the model commit and parameter dtypes actually loaded, time per stage, peak GPU memory), `run.log`, `metrics.jsonl` (one record per step: loss, gradient norm, KL, clip fraction, reward statistics, truncation, entropy, all-wrong groups, telemetry), `train.json`, `adapter.pt`, `eval_after.json` (with per-question records), `comparison.json`, `probes.json`, `report.md` and plots. Base-model evaluations are cached in `<output_dir>/_baselines/` and shared across runs with the same model, task and evaluation settings.
@@ -226,14 +228,15 @@ The same pattern covers tasks (`grpo.data.TASKS`), reward components (`grpo.rewa
 | no correction for comparing many runs | `test_summary_holm_adjusts_across_runs_and_groups_seeds` |
 | evaluation sampled with the training seed | `test_evaluation_seeds_its_own_sampling` |
 | a sweep reuses a model loaded under another seed | `test_training_seed_does_not_move_the_baseline` |
+| the phase 0 sampling gap compares the filtered distribution with itself (always 0) | `test_sampling_gap_is_zero_on_policy_and_measures_inherited_filters` |
 
-27 of 27 mutations make the suite fail (`make mutation` reruns the check; `test_every_mutation_still_applies` fails fast if a refactor retires one). The golden test (`test_update_matches_the_original_implementation`) additionally catches every mutation of the update itself, on both AVX-512 and generic CPU kernels.
+28 of 28 mutations make the suite fail (`make mutation` reruns the check; `test_every_mutation_still_applies` fails fast if a refactor retires one). The golden test (`test_update_matches_the_original_implementation`) additionally catches every mutation of the update itself, on both AVX-512 and generic CPU kernels.
 
 ---
 
 ## Known gaps
 
-Before the next experiment: run the GPU path once after the refactor (`make smoke`, then `make reproduce`); measure the noise floor (`make noise-floor`); train `gated.yaml` with the same seeds; decide on the answer tolerance (±$0.10 credited a wrong multiplication). Method limitations that are deliberately unchanged (one question per update, std-normalised advantages, per-answer length normalisation) have extension points ready. Full list: [`docs/TECH_DEBT.md`](docs/TECH_DEBT.md). Lessons and falsified claims: [`docs/LESSONS.md`](docs/LESSONS.md).
+Before the next experiment: run the GPU path once after the refactor ([`notebooks/phase0_t4_diagnostics.ipynb`](notebooks/phase0_t4_diagnostics.ipynb): `make smoke`, `grpo diagnose`, `make reproduce`, about 2 hours on a T4) and pin `model.revision` to the commit it reports; measure the noise floor (`make noise-floor`); train `gated.yaml` with the same seeds; decide on the answer tolerance (±$0.10 credited a wrong multiplication). Method limitations that are deliberately unchanged (one question per update, std-normalised advantages, per-answer length normalisation) have extension points ready. Full list: [`docs/TECH_DEBT.md`](docs/TECH_DEBT.md). Lessons and falsified claims: [`docs/LESSONS.md`](docs/LESSONS.md).
 
 ---
 

@@ -25,9 +25,31 @@ def _text(paths):
     return "\n".join(p.read_text() for p in paths)
 
 
+NOTEBOOKS = sorted((ROOT / "notebooks").glob("*.ipynb"))     # archive/ is history: not checked
+
+
+def _notebook_cells(path):
+    nb = json.loads(path.read_text())
+    return ["".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code"]
+
+
 def _notebook_code():
-    nb = json.loads((ROOT / "notebooks" / "quickstart_colab.ipynb").read_text())
-    return "\n".join("".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code")
+    return "\n".join(cell for nb in NOTEBOOKS for cell in _notebook_cells(nb))
+
+
+@pytest.mark.parametrize("path", NOTEBOOKS, ids=lambda p: p.name)
+def test_notebook_python_compiles(path):
+    """Shell (!) and magic (%) lines aside, every code cell is valid Python: a
+    syntax error would otherwise surface only on a GPU runtime."""
+    assert {"quickstart_colab.ipynb", "phase0_t4_diagnostics.ipynb"} <= {p.name for p in NOTEBOOKS}
+    for i, cell in enumerate(_notebook_cells(path)):
+        py, continued = [], False              # a shell line ending in \ continues
+        for ln in cell.splitlines():
+            if not continued:
+                shell = ln.lstrip().startswith(("!", "%"))
+                py.append(ln[:len(ln) - len(ln.lstrip())] + "pass" if shell else ln)
+            continued = (continued or shell) and ln.rstrip().endswith("\\")
+        compile("\n".join(py), f"{path.name} cell {i}", "exec")
 
 
 def test_every_grpo_command_in_docs_exists():

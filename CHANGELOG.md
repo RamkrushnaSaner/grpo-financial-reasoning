@@ -64,9 +64,24 @@ settings.
   A initialisation, so reusing a model loaded under another seed made a sweep
   run differ from the same config run alone.
 
+**Phase 0: measuring the real model**
+- `grpo diagnose CONFIG` (`make diagnose`) reports, in one JSON file: GPU,
+  CUDA and library versions; the Hugging Face commit loaded (to pin as
+  `model.revision`) and parameter dtypes; the model's own `generation_config`;
+  the sampling gap (per answer token, total variation and KL between the
+  policy and the distribution `generate` actually sampled from, and the mass
+  the filters cut off; 0 when on-policy); greedy accuracy and format with the
+  config's evaluation decoding and with plain greedy; seconds per GRPO step for
+  G = 6 and 12 with 4-bit and unquantised weights; and a wall-clock estimate.
+- `notebooks/phase0_t4_diagnostics.ipynb` runs the checks, the GPU smoke run,
+  `grpo diagnose` on `run6.yaml` and `base.yaml`, and the Run 6 reproduction
+  on a Colab T4, and writes one summary JSON to Google Drive.
+
 **Testing**
-- 27 mutations (5 new). Two entries had gone stale when the step was edited for
+- 28 mutations (6 new). Two entries had gone stale when the step was edited for
   telemetry; `test_every_mutation_still_applies` now fails fast when that happens.
+- Every maintained notebook's Python cells must compile, and the `grpo`
+  commands and configs they name must exist.
 
 ## 2.0.0 — modular architecture
 
