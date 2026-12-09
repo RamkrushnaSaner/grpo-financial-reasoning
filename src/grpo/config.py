@@ -88,6 +88,8 @@ class TaskConfig:
     tolerance: Dict[str, float] = field(default_factory=dict)   # per answer type overrides of
                                       # the floor (relative) or the fixed amount (absolute)
     dedup_eval: bool = True           # skip held-out questions that repeat a training question
+    strict_format: bool = True        # format = an "Answer: <number>" the strict parser reads;
+                                      # false = the tag alone, as in Run 6
 
     def __post_init__(self) -> None:
         _require(0 < self.train_pool < self.size, "task.train_pool must be inside (0, task.size)")

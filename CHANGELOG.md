@@ -68,6 +68,14 @@ settings.
   exactly as before (0 differences in 23,500 checks).
   The tolerance is shared by the reward and the evaluation, so base-model
   numbers under `base.yaml` change again.
+- The format reward and the format metric count an answer as formatted only
+  when the strict parser reads an `Answer: <number>` from it
+  (`task.strict_format`). The tag alone ("The Answer: is 7 then 8",
+  "**Answer:** 25") used to earn the bonus while `correct_gated` and strict
+  accuracy read no answer from the same text. In the golden test's group, 2 of
+  6 answers were such tags; the test now builds Run 6's reward explicitly.
+  `run6.yaml` keeps the tag check (`strict_format: false`), so its format
+  numbers stay comparable with the reported 61.7% → 20.0%.
 
 **Comparing runs**
 - `grpo sweep CONFIG ... --seeds 1 2 3` runs each config once per training seed
@@ -93,7 +101,7 @@ settings.
   on a Colab T4, and writes one summary JSON to Google Drive.
 
 **Testing**
-- 31 mutations (9 new). Two entries had gone stale when the step was edited for
+- 32 mutations (10 new). Two entries had gone stale when the step was edited for
   telemetry; `test_every_mutation_still_applies` now fails fast when that happens.
 - Every maintained notebook's Python cells must compile, and the `grpo`
   commands and configs they name must exist.

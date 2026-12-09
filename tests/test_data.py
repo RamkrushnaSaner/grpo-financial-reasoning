@@ -112,12 +112,43 @@ def test_tolerance_settings_reach_the_task():
         FinancialTask(size=10, train_pool=8, tolerance_mode="loose")
 
 
-def test_configs_choose_the_tolerance_rule():
-    """base.yaml checks answers with the relative rule; run6.yaml keeps Run 6's."""
+def test_configs_choose_how_answers_are_checked():
+    """base.yaml checks answers with the relative tolerance and the strict format;
+    run6.yaml keeps Run 6's rules for both."""
     from grpo.config import load_config
+    base = build_task(load_config("configs/base.yaml").task)
+    run6 = build_task(load_config("configs/run6.yaml").task)
     a4 = {"answer": 5.09, "answer_type": "dollar"}
-    assert not build_task(load_config("configs/base.yaml").task).verify(5.184, a4)
-    assert build_task(load_config("configs/run6.yaml").task).verify(5.184, a4)
+    assert not base.verify(5.184, a4) and run6.verify(5.184, a4)
+    tag_only = "The Answer: is 7 then 8"
+    assert not base.follows_format(tag_only) and run6.follows_format(tag_only)
+
+
+# (text, strict format, Run 6 tag check)
+FORMAT_CASES = [
+    ("Growth = 25%\nAnswer: 25", True, True),
+    ("Answer: $8.7", True, True),
+    ("Answer: 23%", True, True),
+    ("Answer: -12.5", True, True),
+    ("Answer: 5\nAnswer: 7.5", True, True),
+    ("Final Answer: 37", True, True),               # contains the contract
+    ("The Answer: is 7 then 8", False, True),       # tag, but no number after it
+    ("Answer: eight point seven", False, True),
+    ("**Answer:** 25", False, True),                # markdown between tag and number
+    ("Answer:", False, True),
+    ("Final answer: 8.7", False, False),            # Run 6's learned style: no tag
+    ("answer: 8.7", False, False),
+    ("8.7", False, False),
+]
+
+
+@pytest.mark.parametrize("text,strict,tag", FORMAT_CASES)
+def test_format_check_agrees_with_the_strict_parser(text, strict, tag):
+    t = FinancialTask(size=10, train_pool=8)
+    legacy = FinancialTask(size=10, train_pool=8, strict_format=False)
+    assert t.follows_format(text) is strict
+    assert t.follows_format(text) is (t.parse(text, strict=True) is not None)
+    assert legacy.follows_format(text) is tag
 
 
 def _slips(s):

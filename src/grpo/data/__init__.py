@@ -11,6 +11,7 @@ from .financial import (
     FinancialTask,
     build_messages,
     extract_answer,
+    follows_contract,
     generate,
     has_answer_tag,
     verify_answer,
@@ -18,4 +19,5 @@ from .financial import (
 
 __all__ = ["TASKS", "Sample", "Task", "build_task", "REL_TOLERANCE", "TOLERANCE",
            "TOLERANCE_FLOOR", "FinancialTask",
-           "build_messages", "extract_answer", "generate", "has_answer_tag", "verify_answer"]
+           "build_messages", "extract_answer", "follows_contract", "generate", "has_answer_tag",
+           "verify_answer"]

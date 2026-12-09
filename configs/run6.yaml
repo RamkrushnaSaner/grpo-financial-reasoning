@@ -7,6 +7,7 @@
 #     training and in evaluation; greedy evaluation inherits the repetition penalty
 #   - 60 test questions, including 7 that repeat a training question
 #   - absolute answer tolerances (+/-$0.10 credited 5.184 for 5.088)
+#   - the format bonus for the tag "Answer:" alone, with or without a number
 # Same method as base.yaml otherwise.
 extends: base.yaml
 
@@ -19,6 +20,7 @@ task:
   dedup_eval: false           # Run 6 evaluated the first 60 held-out questions, including 7
                               # that repeat a training question
   tolerance_mode: absolute    # Run 6's fixed tolerances (+/-0.5 points, +/-$0.10)
+  strict_format: false        # Run 6's format check: the tag "Answer:" alone
 
 sampling:
   top_p: 0.95

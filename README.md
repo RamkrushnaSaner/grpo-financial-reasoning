@@ -2,7 +2,7 @@
 
 **A small, verified, modular implementation of Group Relative Policy Optimization (the RL algorithm behind DeepSeekMath and DeepSeek-R1), applied to verifiable financial reasoning on Qwen2.5-0.5B-Instruct.**
 
-![python](https://img.shields.io/badge/python-3.10%2B-blue) ![pytorch](https://img.shields.io/badge/pytorch-2.1%2B-ee4c2c) ![license](https://img.shields.io/badge/license-MIT-green) ![tests](https://img.shields.io/badge/tests-192-brightgreen)
+![python](https://img.shields.io/badge/python-3.10%2B-blue) ![pytorch](https://img.shields.io/badge/pytorch-2.1%2B-ee4c2c) ![license](https://img.shields.io/badge/license-MIT-green) ![tests](https://img.shields.io/badge/tests-206-brightgreen)
 
 No TRL and no wrappers: rollouts, rewards, group-relative advantages, the clipped surrogate, the KL penalty to a reference policy and the update are written out and tested. Tasks, reward components, advantage estimators, losses and model loaders are registered by name and chosen in a YAML file, so a new experiment changes one block of config and at most one function. It trains on a free Colab T4 in about 16 minutes.
 
@@ -231,9 +231,10 @@ The same pattern covers tasks (`grpo.data.TASKS`), reward components (`grpo.rewa
 | the phase 0 sampling gap compares the filtered distribution with itself (always 0) | `test_sampling_gap_is_zero_on_policy_and_measures_inherited_filters` |
 | absolute answer tolerance by default (credits 5.184 for 5.088) | `test_tolerance_settings_reach_the_task` |
 | relative tolerance that ignores the answer's size | `test_verify_answer_relative_tolerance_and_safety` |
-| configs cannot choose the tolerance rule | `test_configs_choose_the_tolerance_rule` |
+| configs cannot choose the tolerance rule | `test_configs_choose_how_answers_are_checked` |
+| format bonus for the tag alone ("The Answer: is 7 then 8") | `test_format_check_agrees_with_the_strict_parser` |
 
-31 of 31 mutations make the suite fail (`make mutation` reruns the check; `test_every_mutation_still_applies` fails fast if a refactor retires one). The golden test (`test_update_matches_the_original_implementation`) additionally catches every mutation of the update itself, on both AVX-512 and generic CPU kernels.
+32 of 32 mutations make the suite fail (`make mutation` reruns the check; `test_every_mutation_still_applies` fails fast if a refactor retires one). The golden test (`test_update_matches_the_original_implementation`) additionally catches every mutation of the update itself, on both AVX-512 and generic CPU kernels.
 
 ---
 

@@ -38,6 +38,9 @@ task:
   rel_tolerance: 0.005        # 0.5%: absorbs rounding to two decimals, not arithmetic slips
   tolerance: {}               # per answer type overrides of the floor near zero; defaults:
                               # percentage 0.05, dollar 0.005, ratio 0.005, integer exact
+  strict_format: true         # the format reward and metric need "Answer: <number>" that the
+                              # strict parser reads; false = the tag alone (Run 6), which paid
+                              # the bonus for "The Answer: is 7 then 8"
   dedup_eval: true            # skip held-out questions that repeat a training question
                               # (231 of the 250 held-out questions remain)
 

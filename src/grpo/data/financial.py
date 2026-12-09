@@ -72,7 +72,18 @@ def extract_answer(text: str, allow_fallback: bool = True) -> Optional[float]:
 
 
 def has_answer_tag(text: str) -> bool:
+    """Run 6's format check: the tag anywhere, with or without a number after it."""
     return ANSWER_TAG in text
+
+
+def follows_contract(text: str) -> bool:
+    """The output contract: an ``Answer: <number>`` the strict parser can read.
+
+    The format reward and the format metric use this, so they agree with
+    ``correct_gated`` and strict accuracy. Run 6's tag-only check
+    (``has_answer_tag``) paid the format bonus for "The Answer: is 7 then 8",
+    from which the strict parser reads no answer at all."""
+    return extract_answer(text, allow_fallback=False) is not None
 
 
 def verify_answer(predicted, ground_truth, answer_type, tolerance: Optional[Dict] = None,
@@ -179,12 +190,14 @@ class FinancialTask(Task):
 
     def __init__(self, size: int = 500, seed: int = 42, train_pool: int = 400, version: int = 2,
                  tolerance: Optional[Dict[str, float]] = None, dedup_eval: bool = True,
-                 tolerance_mode: str = "relative", rel_tolerance: float = REL_TOLERANCE):
+                 tolerance_mode: str = "relative", rel_tolerance: float = REL_TOLERANCE,
+                 strict_format: bool = True):
         if tolerance_mode not in TOLERANCE_MODES:
             raise ValueError(f"tolerance_mode must be one of {TOLERANCE_MODES}")
         self.version = version
         self.dedup_eval = dedup_eval
         self.tolerance_mode, self.rel_tolerance = tolerance_mode, rel_tolerance
+        self.strict_format = strict_format
         base = TOLERANCE_FLOOR if tolerance_mode == "relative" else TOLERANCE
         self.tolerance = {**base, **(tolerance or {})}
         self.samples = generate(size, seed, version)
@@ -196,7 +209,8 @@ class FinancialTask(Task):
     def from_config(cls, cfg) -> "FinancialTask":
         return cls(size=cfg.size, seed=cfg.seed, train_pool=cfg.train_pool,
                    version=cfg.version, tolerance=cfg.tolerance, dedup_eval=cfg.dedup_eval,
-                   tolerance_mode=cfg.tolerance_mode, rel_tolerance=cfg.rel_tolerance)
+                   tolerance_mode=cfg.tolerance_mode, rel_tolerance=cfg.rel_tolerance,
+                   strict_format=cfg.strict_format)
 
     def messages(self, sample: Sample) -> List[dict]:
         return build_messages(sample)
@@ -209,7 +223,7 @@ class FinancialTask(Task):
                              self.tolerance, self.tolerance_mode, self.rel_tolerance) == 1.0
 
     def follows_format(self, text: str) -> bool:
-        return has_answer_tag(text)
+        return follows_contract(text) if self.strict_format else has_answer_tag(text)
 
     def subgroup(self, sample: Sample) -> str:
         return f"{sample['steps']}step"

@@ -91,6 +91,19 @@ def test_gated_rejects_every_contract_violation():
     assert gated.score("Answer: 8.7", s)[1]["correct_gated"] == 1.0
 
 
+def test_format_bonus_needs_a_number_the_strict_parser_reads():
+    """Run 6 paid the 0.1 format bonus for the tag alone; the gated correctness
+    component then read no answer from the same text."""
+    s = {"answer": 7.0, "answer_type": "dollar"}
+    legacy = FinancialTask(size=10, train_pool=8, strict_format=False)
+    tag_only = "The Answer: is 7 then 8"
+    for comps in (GRADED, BINARY, GATED):
+        assert reward(*comps).score(tag_only, s)[1]["format"] == 0.0
+        assert reward(*comps).score("Answer: 7", s)[1]["format"] == 1.0
+    old = build_reward(RewardConfig(tuple(RewardComponentConfig(*c) for c in GATED)), legacy)
+    assert old.score(tag_only, s)[1] == {"correct_gated": 0.0, "format": 1.0}
+
+
 def test_binary_reproduces_the_original_reward():
     reg = reward(*BINARY)
     for text, gt, at in [("Answer: 39", 39.0, "percentage"), ("Answer: 37.33", 39.0, "percentage"),

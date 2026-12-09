@@ -109,6 +109,7 @@ numbers; its provenance note lists them.
 | Headline accuracy credited answers outside the output contract | strict accuracy (correct and `Answer: <number>`) is the primary metric and the verdict; lenient is reported next to it |
 | Several runs each tested at p < 0.05 with no correction | the summary adds Holm-adjusted p-values across the runs in the table |
 | No way to measure seed noise | `grpo sweep ... --seeds` and `make noise-floor`: mean, sd and range across seeds; seeds share one baseline via `evaluation.seed` |
+| The format bonus was paid for the tag alone ("The Answer: is 7 then 8"), from which the strict parser reads no answer | `task.strict_format`: the format reward and metric need an `Answer: <number>` the strict parser reads, so they agree with `correct_gated` and strict accuracy |
 | Fixed answer tolerances (±$0.10, ±0.5 points) credited wrong arithmetic: probe A4's 5.184 for 5.088, and 99% of projections computed with a growth rate one point off | `task.tolerance_mode: relative`: within 0.5% of the label, with a small floor near zero; all exact and two-decimal answers still pass (`tools/tolerance_study.py`) |
 
 ## Fixed in v2.0.0

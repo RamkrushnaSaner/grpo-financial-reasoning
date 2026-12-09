@@ -28,6 +28,7 @@ RUN6_DIFFERENCES = {("task", "version"): (2, 1),
                     ("task", "size"): (650, 500),
                     ("task", "dedup_eval"): (True, False),
                     ("task", "tolerance_mode"): ("relative", "absolute"),
+                    ("task", "strict_format"): (True, False),
                     ("evaluation", "n"): (200, 60),
                     ("evaluation", "k_questions"): (60, 0),
                     ("evaluation", "decoding"): ("on-policy", "legacy")}
