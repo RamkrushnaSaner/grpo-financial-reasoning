@@ -122,6 +122,7 @@ def test_configs_choose_how_answers_are_checked():
     assert not base.verify(5.184, a4) and run6.verify(5.184, a4)
     tag_only = "The Answer: is 7 then 8"
     assert not base.follows_format(tag_only) and run6.follows_format(tag_only)
+    assert base.parse("Answer: $1,234.50") == 1234.5 and run6.parse("Answer: $1,234.50") == 1.0
 
 
 # (text, strict format, Run 6 tag check)
@@ -130,6 +131,8 @@ FORMAT_CASES = [
     ("Answer: $8.7", True, True),
     ("Answer: 23%", True, True),
     ("Answer: -12.5", True, True),
+    ("Answer: \u221212.5", True, True),               # Unicode minus
+    ("Answer: $1,234.50", True, True),
     ("Answer: 5\nAnswer: 7.5", True, True),
     ("Final Answer: 37", True, True),               # contains the contract
     ("The Answer: is 7 then 8", False, True),       # tag, but no number after it

@@ -41,6 +41,8 @@ task:
   strict_format: true         # the format reward and metric need "Answer: <number>" that the
                               # strict parser reads; false = the tag alone (Run 6), which paid
                               # the bonus for "The Answer: is 7 then 8"
+  legacy_parser: false        # true = Run 6's number parser, which read "1,234.50" as 1 and
+                              # an answer written with a Unicode minus (U+2212) as positive
   dedup_eval: true            # skip held-out questions that repeat a training question
                               # (231 of the 250 held-out questions remain)
 

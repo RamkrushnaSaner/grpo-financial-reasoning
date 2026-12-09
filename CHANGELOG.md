@@ -76,6 +76,15 @@ settings.
   6 answers were such tags; the test now builds Run 6's reward explicitly.
   `run6.yaml` keeps the tag check (`strict_format: false`), so its format
   numbers stay comparable with the reported 61.7% → 20.0%.
+- The number parser reads thousands separators ("Answer: $1,234.50" was read
+  as 1), a Unicode minus ("Answer: −5.2" had no strict answer and the fallback
+  read +5.2) and a minus before the dollar sign ("-$5.2"). On random texts
+  without these patterns it reads exactly what Run 6's parser read
+  (`test_parser_changes_nothing_else`). No label in today's dataset reaches
+  1,000; 34 are negative, so the minus matters if the model writes "−".
+  `run6.yaml` keeps the old parser (`legacy_parser: true`); with all three
+  legacy options it scores 20,000 random texts exactly as the code before
+  this change did.
 
 **Comparing runs**
 - `grpo sweep CONFIG ... --seeds 1 2 3` runs each config once per training seed
@@ -101,7 +110,7 @@ settings.
   on a Colab T4, and writes one summary JSON to Google Drive.
 
 **Testing**
-- 32 mutations (10 new). Two entries had gone stale when the step was edited for
+- 35 mutations (13 new). Two entries had gone stale when the step was edited for
   telemetry; `test_every_mutation_still_applies` now fails fast when that happens.
 - Every maintained notebook's Python cells must compile, and the `grpo`
   commands and configs they name must exist.

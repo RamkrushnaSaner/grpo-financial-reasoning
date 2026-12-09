@@ -90,6 +90,8 @@ class TaskConfig:
     dedup_eval: bool = True           # skip held-out questions that repeat a training question
     strict_format: bool = True        # format = an "Answer: <number>" the strict parser reads;
                                       # false = the tag alone, as in Run 6
+    legacy_parser: bool = False       # true = Run 6's number parser: "1,234.50" read as 1,
+                                      # a Unicode minus dropped
 
     def __post_init__(self) -> None:
         _require(0 < self.train_pool < self.size, "task.train_pool must be inside (0, task.size)")

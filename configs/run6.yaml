@@ -8,6 +8,7 @@
 #   - 60 test questions, including 7 that repeat a training question
 #   - absolute answer tolerances (+/-$0.10 credited 5.184 for 5.088)
 #   - the format bonus for the tag "Answer:" alone, with or without a number
+#   - a number parser that read "1,234.50" as 1 and dropped a Unicode minus
 # Same method as base.yaml otherwise.
 extends: base.yaml
 
@@ -21,6 +22,7 @@ task:
                               # that repeat a training question
   tolerance_mode: absolute    # Run 6's fixed tolerances (+/-0.5 points, +/-$0.10)
   strict_format: false        # Run 6's format check: the tag "Answer:" alone
+  legacy_parser: true         # Run 6's number parser
 
 sampling:
   top_p: 0.95

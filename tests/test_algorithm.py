@@ -178,7 +178,8 @@ ARMS = {"graded": (("correct_graded", 1.0, {"lam": 0.3, "kappa": 0.2}), ("format
 def test_update_matches_the_original_implementation(arm, mu):
     cfg = tiny_config(algorithm=dict(mu=mu))
     # The original reward: Run 6's answer checking (fixed tolerances, format = the tag).
-    task = FinancialTask(version=1, tolerance_mode="absolute", strict_format=False)
+    task = FinancialTask(version=1, tolerance_mode="absolute", strict_format=False,
+                         legacy_parser=True)
     torch.manual_seed(0)
     pol = make_trained(tiny_policy(), scale=0.3)
     reward = build_reward(RewardConfig(tuple(RewardComponentConfig(*c) for c in ARMS[arm])), task)
