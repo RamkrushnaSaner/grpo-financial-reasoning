@@ -54,6 +54,33 @@ settings.
   so runs that differ only in their training seed share one base-model
   evaluation.
 
+**Resuming after a disconnect**
+- Training saves a checkpoint every `training.checkpoint_every` steps
+  (default 10): adapter, AdamW moments, every RNG, history, metrics and
+  counters, written atomically, with the previous checkpoint kept. An
+  interrupted run resumes there. On CPU the resumed run is bit-for-bit the
+  uninterrupted one, tested by killing a run and by killing the whole
+  notebook mid-training. An unreadable newest checkpoint falls back to the
+  previous one; one written under other settings is ignored.
+- Evaluation saves its records and RNG state every `evaluation.save_every`
+  questions and resumes with identical records, pass@k included.
+- `grpo diagnose` saves after each section and skips finished sections on a
+  rerun (`--fresh` starts over).
+- The save cadences are left out of every fingerprint: fingerprints of all
+  existing configs are unchanged, so earlier cached stages stay valid.
+- `adapter.pt`, `train.json` and cached stage results are written atomically.
+- `grpo.notebook.StageRunner` (standard library only) runs long notebook work
+  as stages: progress on Drive, one process per stage, streamed and saved
+  logs, a heartbeat, retries for network errors, hints for out-of-memory and
+  a lost Drive mount, validation of outputs, the code pinned to the commit
+  the run started with, and stages that die with the kernel instead of
+  orphaning on the GPU.
+- `notebooks/phase0_t4_diagnostics.ipynb` runs the phase 0 stages on it: after
+  a disconnect, Runtime → Run all skips finished stages and continues the
+  running one. Later sessions install the first session's library versions
+  (`constraints.txt`), every session's environment is recorded, and
+  `DRY_RUN = True` rehearses everything on a CPU runtime.
+
 **Answer checking**
 - Answers are correct within 0.5% of the label (`task.tolerance_mode:
   relative`, `task.rel_tolerance`), with a small floor near zero (±0.05 points
@@ -111,7 +138,7 @@ settings.
   on a Colab T4, and writes one summary JSON to Google Drive.
 
 **Testing**
-- 35 mutations (13 new). Two entries had gone stale when the step was edited for
+- 42 mutations (20 new). Two entries had gone stale when the step was edited for
   telemetry; `test_every_mutation_still_applies` now fails fast when that happens.
 - Every maintained notebook's Python cells must compile, and the `grpo`
   commands and configs they name must exist.

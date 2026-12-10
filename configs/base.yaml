@@ -78,6 +78,8 @@ training:
   window: 15                  # log interval and trend window
   max_nonfinite_steps: 3      # a NaN/inf loss or gradient skips the update; more than this
                               # many such steps stops the run
+  checkpoint_every: 10        # save adapter, optimizer, RNG and history every N steps; an
+                              # interrupted run resumes there (0: never). No effect on results
 
 evaluation:
   n: 200                      # held-out questions, greedy decoding. 200 detects a real
@@ -98,3 +100,5 @@ evaluation:
   telemetry_kappa: 0.2
   probes: true                # base-vs-trained answers to the 15 probe questions
   show: 2                     # completions printed per evaluation
+  save_every: 10              # save evaluation progress every N questions; an interrupted
+                              # evaluation resumes there (0: never). No effect on results

@@ -102,9 +102,15 @@ class Policy:
         return path
 
     def load_adapter(self, path: str) -> bool:
+        """Restore saved LoRA tensors; False if the file is missing or unreadable
+        (the caller then retrains instead of evaluating an untrained adapter)."""
         if not os.path.exists(path):
             return False
-        self.restore(torch.load(path, map_location="cpu"))
+        try:
+            state = torch.load(path, map_location="cpu", weights_only=True)
+        except Exception:
+            return False
+        self.restore(state)
         return True
 
     def trainable_parameters(self):

@@ -6,17 +6,26 @@ Files written to the run directory:
     adapter.pt      trained LoRA tensors
     train.json      config fingerprint, history (one list per metric), summary
     metrics.jsonl   one record per step, streamed while training
+    checkpoint.pt   while training: the state after the last saved step (deleted
+                    when training finishes; checkpoint.prev.pt is the one before)
 
 A finished run is reused only if its fingerprint matches the current training
 settings AND its adapter file exists. Restoring metrics without weights once
 left the model at base state while every label said "GRPO".
+
+An interrupted run (a Colab disconnect) resumes from its last checkpoint: the
+adapter, the optimizer moments, every RNG, the history and the counters are
+restored, so the resumed run draws the same rollouts and makes the same updates
+as an uninterrupted one (bit for bit on CPU; on a GPU sampling is not bitwise
+deterministic anyway).
 """
 from __future__ import annotations
 
+import json
 import time
 from collections import defaultdict
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
 import numpy as np
 import torch
@@ -26,7 +35,7 @@ from .config import fingerprint_of
 from .rewards import CompositeReward, build_reward, partial_mass
 from .stats import pass_at_k, window_mean
 from .tracking import MetricsWriter, get_logger
-from .utils import load_json, save_json, set_seed
+from .utils import atomic_write, load_json, rng_state, save_json_atomic, set_rng_state, set_seed
 
 # Sections whose settings change what training produces.
 TRAINING_SECTIONS = ("experiment.seed", "model", "task", "reward", "algorithm", "sampling",
@@ -39,6 +48,49 @@ FIRST_UPDATE_KL_TOL = 1e-4
 
 def training_fingerprint(cfg) -> str:
     return fingerprint_of(cfg, TRAINING_SECTIONS)
+
+
+CHECKPOINTS = ("checkpoint.pt", "checkpoint.prev.pt")      # newest first
+
+
+def _plain(obj):
+    """Python floats, ints, strings, lists and dicts only (numpy scalars become
+    floats), so the checkpoint loads with ``torch.load(weights_only=True)``."""
+    return json.loads(json.dumps(obj, default=float))
+
+
+def save_checkpoint(run_dir: Path, state: dict) -> None:
+    """Write the newest checkpoint atomically and keep the previous one: if the
+    newest is ever unreadable (a disconnect while Drive was still syncing it),
+    the run resumes from the one before instead of from scratch."""
+    newest, previous = (run_dir / name for name in CHECKPOINTS)
+    atomic_write(newest.with_name("checkpoint.next.pt"), lambda p: torch.save(state, p))
+    if newest.exists():
+        newest.replace(previous)
+    run_dir.joinpath("checkpoint.next.pt").replace(newest)
+
+
+def load_checkpoint(run_dir: Path, fingerprint: str, log) -> Optional[dict]:
+    """The newest readable checkpoint written under the same training settings."""
+    for name in CHECKPOINTS:
+        path = run_dir / name
+        if not path.exists():
+            continue
+        try:
+            state = torch.load(path, map_location="cpu", weights_only=True)
+        except Exception as e:                      # truncated or corrupt: try the older one
+            log(f"WARNING {name} is unreadable ({type(e).__name__}); trying an older one")
+            continue
+        if state.get("fingerprint") != fingerprint:
+            log(f"{name} was written under other settings: ignored")
+            continue
+        return state
+    return None
+
+
+def remove_checkpoints(run_dir: Path) -> None:
+    for name in (*CHECKPOINTS, "checkpoint.next.pt"):
+        (run_dir / name).unlink(missing_ok=True)
 
 
 def rollout_telemetry(task, res: StepResult, sample: dict, reward: CompositeReward, cfg) -> Dict:
@@ -122,14 +174,32 @@ def train(policy, task, cfg, run_dir, log=None) -> dict:
     policy.reset()
     set_seed(cfg.experiment.seed)
     optimizer = torch.optim.AdamW(policy.trainable_parameters(), lr=cfg.training.lr)
-    metrics = MetricsWriter(run_dir / "metrics.jsonl")
     w = cfg.training.window
     steps = cfg.training.steps
+    every = cfg.training.checkpoint_every
 
     hist, samples = defaultdict(list), {}
-    n_updates = 0
+    records: List[dict] = []
+    n_updates, start, minutes_before = 0, 0, 0.0
+    ckpt = load_checkpoint(run_dir, fp, log) if every else None
+    if ckpt is not None:
+        policy.restore(ckpt["adapter"])
+        optimizer.load_state_dict(ckpt["optimizer"])
+        reward.failures.update(ckpt["failures"])
+        hist = defaultdict(list, {k: list(v) for k, v in ckpt["hist"].items()})
+        samples, records = dict(ckpt["samples"]), list(ckpt["records"])
+        n_updates, start, minutes_before = ckpt["n_updates"], ckpt["step"], ckpt["minutes"]
+        set_rng_state(ckpt["rng"])
+        log(f"resumed from the checkpoint after step {start}/{steps} "
+            f"({minutes_before:.1f} min of training already done)")
+    elif every:
+        remove_checkpoints(run_dir)
+    metrics = MetricsWriter(run_dir / "metrics.jsonl", records)
+
     t0 = time.time()
     for step, qi in enumerate(task.schedule(steps, cfg.training.schedule_seed)):
+        if step < start:
+            continue
         sample = task[qi]
         prompt_ids = build_prompt_ids(policy, task.messages(sample))
         res = grpo_step(policy, prompt_ids, sample, reward, optimizer, cfg)
@@ -140,6 +210,7 @@ def train(policy, task, cfg, run_dir, log=None) -> dict:
                       ratio_dev=res.ratio_dev, **{k: v for k, v in tel.items() if k != "comp_var"},
                       **{f"var_{k}": v for k, v in tel["comp_var"].items()})
         metrics.write(record)
+        records.append(record)
         for k, v in record.items():
             if k not in ("step", "question"):
                 hist[k].append(v)
@@ -170,10 +241,20 @@ def train(policy, task, cfg, run_dir, log=None) -> dict:
                 f"H {window_mean(hist['entropy'][s], False, w):.2f} | "
                 f"skip {np.mean(hist['skipped'][s]):.0%} | "
                 f"KL {np.mean(hist['kl'][s]):.4f} | clip {np.mean(hist['clip_frac'][s]):.4f} | "
-                f"|rho-1| {np.max(hist['ratio_dev'][s]):.1e} | {(time.time() - t0) / 60:.1f}m")
+                f"|rho-1| {np.max(hist['ratio_dev'][s]):.1e} | "
+                f"{minutes_before + (time.time() - t0) / 60:.1f}m")
+        if every and (step + 1) % every == 0 and step + 1 < steps:
+            save_checkpoint(run_dir, dict(
+                fingerprint=fp, step=step + 1,
+                adapter={k: v.cpu() for k, v in policy.snapshot().items()},
+                optimizer=optimizer.state_dict(), rng=rng_state(),
+                hist=_plain(dict(hist)), samples=dict(samples), records=_plain(records),
+                n_updates=n_updates, failures=dict(reward.failures),
+                minutes=minutes_before + (time.time() - t0) / 60))
+            log(f"  checkpoint saved after step {step + 1}/{steps}")
 
-    minutes = (time.time() - t0) / 60
-    policy.save_adapter(str(adapter_path))
+    minutes = minutes_before + (time.time() - t0) / 60
+    atomic_write(adapter_path, policy.save_adapter)
     log(f"training done in {minutes:.1f} min | adapter saved "
         f"(magnitude {policy.adapter_magnitude():.4f})")
     if any(reward.failures.values()):
@@ -181,7 +262,8 @@ def train(policy, task, cfg, run_dir, log=None) -> dict:
     result = dict(fingerprint=fp, config=cfg.to_dict(), minutes=minutes, samples=samples,
                   failures=reward.failures, summary=summarize_history(hist, w),
                   history={k: list(v) for k, v in hist.items()})
-    save_json(result, result_path)
+    save_json_atomic(result, result_path)          # written last: its presence means "finished"
+    remove_checkpoints(run_dir)
     return result
 
 

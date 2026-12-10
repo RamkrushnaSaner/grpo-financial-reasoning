@@ -9,6 +9,8 @@ pipeline.
       metrics.jsonl     one record per training step
       train.json        training history and summary
       adapter.pt        trained LoRA weights
+      checkpoint.pt     while training: the state after the last saved step
+                        (checkpoint.prev.pt: the one before); deleted at the end
       eval_after.json   held-out evaluation of the trained policy (with records)
       comparison.json   paired before/after statistics
       probes.json       base-vs-trained answers to the probe questions
@@ -51,7 +53,7 @@ from .rewards import build_reward
 from .stats import holm, mean_sd, window_mean
 from .tracking import get_logger
 from .training import train, training_fingerprint
-from .utils import file_sha256, load_json, save_json, set_seed
+from .utils import file_sha256, load_json, save_json, save_json_atomic, set_seed
 from .validation import validate_math, validate_reference_policy
 
 # Settings that change a held-out evaluation of the BASE model. Training's ``sampling``
@@ -81,7 +83,7 @@ def cached_json(path: Path, fingerprint: str, compute: Callable[[], dict], log=p
         log(f"cache stale (settings changed): recomputing {path}")
     result = compute()
     result["_fingerprint"] = fingerprint
-    save_json(result, path)
+    save_json_atomic(result, path)
     return result
 
 
@@ -200,12 +202,14 @@ def run_pipeline(cfg: Config, *, config_path: Optional[str] = None, probes: Opti
 
     say("== 2/6 BEFORE: base model ==")
 
+    baseline_path = Path(cfg.experiment.output_dir) / "_baselines" / f"{eval_fp}.json"
+
     def measure_before():
         policy.reset()
         assert not policy.is_trained(), "the baseline must be measured on the pristine adapter"
-        return evaluate(policy, task, cfg, log=say)
-    before = cached_json(Path(cfg.experiment.output_dir) / "_baselines" / f"{eval_fp}.json",
-                         eval_fp, measure_before, say)
+        return evaluate(policy, task, cfg, log=say, fingerprint=eval_fp,
+                        progress_path=baseline_path.with_suffix(".partial.json"))
+    before = cached_json(baseline_path, eval_fp, measure_before, say)
     lap("before")
 
     say("== 3/6 GRPO training ==")
@@ -221,7 +225,9 @@ def run_pipeline(cfg: Config, *, config_path: Optional[str] = None, probes: Opti
     after_fp = fingerprint_of(cfg, EVAL_KEYS, extra=dict(
         training=train_result["fingerprint"], adapter=file_sha256(run_dir / "adapter.pt")))
     after = cached_json(run_dir / "eval_after.json", after_fp,
-                        lambda: evaluate(policy, task, cfg, log=say), say)
+                        lambda: evaluate(policy, task, cfg, log=say, fingerprint=after_fp,
+                                         progress_path=run_dir / "eval_after.partial.json"),
+                        say)
     lap("after")
 
     say("== 5/6 comparison ==")

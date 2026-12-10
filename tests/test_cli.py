@@ -153,3 +153,34 @@ def test_logger_switches_file_between_runs(tmp_path):
     get_logger(log_file=b).info("second")
     assert "first" in a.read_text() and "second" not in a.read_text()
     assert "second" in b.read_text()
+
+
+def test_interrupted_run_resumes_and_matches_an_uninterrupted_one(tmp_path, monkeypatch, capsys):
+    """`grpo run` killed during training (a Colab disconnect), then started again:
+    the baseline is reused, training resumes from its checkpoint, and the final
+    comparison is identical to a run that was never interrupted."""
+    import grpo.training as training
+
+    class Disconnect(Exception):
+        pass
+    real, calls = training.grpo_step, {"n": 0}
+
+    def dying(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] > 3:
+            raise Disconnect
+        return real(*args, **kwargs)
+    common = ["--set", "training.checkpoint_every=2", "--no-probes"]
+    main(["run", SMOKE, "--set", f"experiment.output_dir={tmp_path / 'ref'}", *common])
+    out = tmp_path / "out"
+    monkeypatch.setattr(training, "grpo_step", dying)
+    with pytest.raises(Disconnect):
+        main(["run", SMOKE, "--set", f"experiment.output_dir={out}", *common])
+    monkeypatch.undo()
+    capsys.readouterr()
+    main(["run", SMOKE, "--set", f"experiment.output_dir={out}", *common])
+    log = capsys.readouterr().out
+    assert "cache hit" in log and "resumed from the checkpoint after step 2/4" in log
+    ref = json.loads((tmp_path / "ref" / "cpu_smoke" / "comparison.json").read_text())
+    got = json.loads((out / "cpu_smoke" / "comparison.json").read_text())
+    assert got == ref

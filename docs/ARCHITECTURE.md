@@ -39,6 +39,7 @@ src/grpo/
   validation.py        mathematical checks of the update (tests 1-7)
   experiment.py        run directories, manifests, cached stages, pipeline, sweep (configs x seeds)
   diagnostics.py       phase 0: environment, model commit, sampling gap, step speed
+  notebook.py          resumable notebook stages (state on Drive, logs, retries, validation)
   cli.py               the `grpo` command
 ```
 
@@ -170,6 +171,8 @@ component and runs it through the real code (`test_custom_component_plugs_in_by_
 | `metrics.jsonl` | one record per training step (loss, grad norm, KL, clip, rewards, truncation, entropy, all-wrong groups, non-finite updates, telemetry) |
 | `train.json` | history, summary, training fingerprint |
 | `adapter.pt` | trained LoRA tensors |
+| `checkpoint.pt`, `checkpoint.prev.pt` | while training only: adapter, optimizer moments, RNG states, history and counters after the last saved step (deleted when training finishes) |
+| `eval_after.partial.json` | while evaluating only: records and RNG state so far |
 | `eval_after.json` | held-out evaluation of the trained policy, with per-question records |
 | `comparison.json` | paired before/after statistics |
 | `probes.json` | base vs trained probe answers |

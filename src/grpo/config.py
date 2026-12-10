@@ -182,12 +182,15 @@ class TrainingConfig:
     window: int = 15                  # log interval and window for trend summaries
     max_nonfinite_steps: int = 3      # NaN/inf loss or gradient: the update is skipped; the run
                                       # stops once more than this many steps were skipped so
+    checkpoint_every: int = 10        # save the training state every N steps so an interrupted
+                                      # run resumes there (0: never); does not change results
 
     def __post_init__(self) -> None:
         _require(self.steps >= 1, "training.steps must be >= 1")
         _require(self.lr > 0.0, "training.lr must be > 0")
         _require(self.window >= 1, "training.window must be >= 1")
         _require(self.max_nonfinite_steps >= 0, "training.max_nonfinite_steps must be >= 0")
+        _require(self.checkpoint_every >= 0, "training.checkpoint_every must be >= 0")
 
 
 @dataclass(frozen=True)
@@ -207,9 +210,13 @@ class EvaluationConfig:
     telemetry_kappa: float = 0.2      # between runs that are compared
     probes: bool = True               # run the base-vs-trained question probe after training
     show: int = 2                     # completions printed per evaluation
+    save_every: int = 10              # save evaluation progress every N questions so an
+                                      # interrupted evaluation resumes (0: never); no effect on
+                                      # results
 
     def __post_init__(self) -> None:
         _require(self.n >= 1, "evaluation.n must be >= 1")
+        _require(self.save_every >= 0, "evaluation.save_every must be >= 0")
         _require(self.k >= 0, "evaluation.k must be >= 0")
         _require(self.k_questions >= 0, "evaluation.k_questions must be >= 0")
 
@@ -238,11 +245,19 @@ class Config:
         return from_dict(apply_overrides(self.to_dict(), overrides))
 
 
+# Settings that only decide how often progress is saved: they never change a result, so
+# they are left out of every fingerprint (changing them must not invalidate a cache).
+RESUME_ONLY = ("training.checkpoint_every", "evaluation.save_every")
+
+
 def fingerprint_of(cfg: "Config", keys: Iterable[str], extra: Optional[dict] = None) -> str:
     """Short hash of selected settings (``"model"`` or ``"model.name"``): the cache
     key of a pipeline stage. A stage is reused only if every setting that can
     change its output is unchanged."""
     d = cfg.to_dict()
+    for key in RESUME_ONLY:
+        section, name = key.split(".")
+        d[section].pop(name, None)
     picked: Dict[str, Any] = {}
     for key in keys:
         node: Any = d

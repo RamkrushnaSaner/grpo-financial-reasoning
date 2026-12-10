@@ -10,18 +10,20 @@ from __future__ import annotations
 
 import time
 from collections import defaultdict
-from typing import Callable, Optional
+from pathlib import Path
+from typing import Callable, Optional, Union
 
 import numpy as np
 import torch
 
 from ..algorithm import build_prompt_ids, decoding_kwargs
 from ..stats import pass_at_k
-from ..utils import set_seed
+from ..utils import load_json, rng_state, save_json_atomic, set_rng_state, set_seed
 
 
 def evaluate(policy, task, cfg, *, n: Optional[int] = None, k: Optional[int] = None,
-             show: Optional[int] = None, log: Callable = print) -> dict:
+             show: Optional[int] = None, log: Callable = print,
+             progress_path: Optional[Union[str, Path]] = None, fingerprint: str = "") -> dict:
     """Evaluate the policy on the first ``n`` held-out questions.
 
     Returns summary metrics (``acc_strict``, the primary metric; ``acc_overall``,
@@ -35,6 +37,12 @@ def evaluate(policy, task, cfg, *, n: Optional[int] = None, k: Optional[int] = N
     Sampling for pass@k is seeded with ``evaluation.seed`` at the start, so the
     sampled numbers do not depend on how much randomness was used before, nor on
     the training seed.
+
+    With ``progress_path``, the records and the RNG state are saved there every
+    ``evaluation.save_every`` questions; an interrupted evaluation with the same
+    ``fingerprint``, ``n`` and ``k`` resumes after the last saved question and
+    ends with the records an uninterrupted one would have. The file is deleted
+    when the evaluation finishes.
     """
     n = cfg.evaluation.n if n is None else n
     k = cfg.evaluation.k if k is None else k
@@ -46,9 +54,23 @@ def evaluate(policy, task, cfg, *, n: Optional[int] = None, k: Optional[int] = N
     tok, dec = policy.tokenizer, cfg.evaluation.decoding
     greedy_kw = decoding_kwargs(dec, sample=False)
     sample_kw = decoding_kwargs(dec, sample=True)
-    records = []
+    every = cfg.evaluation.save_every if progress_path else 0
+    key = dict(fingerprint=fingerprint, n=n, k=k, k_questions=k_n)
+    records, seconds_before = [], 0.0
+    if every and Path(progress_path).exists():
+        try:
+            saved = load_json(progress_path)
+        except (OSError, ValueError):
+            saved = {}
+            log(f"WARNING {progress_path} is unreadable: evaluating from the start")
+        if saved.get("key") == key:
+            records, seconds_before = saved["records"], saved["seconds"]
+            set_rng_state(saved["rng"])
+            log(f"resumed evaluation after question {len(records)}/{n}")
     t0 = time.perf_counter()
     for j, idx in enumerate(task.eval_indices(n)):
+        if j < len(records):
+            continue
         s = task[idx]
         pids = build_prompt_ids(policy, task.messages(s))
         plen = pids.shape[1]
@@ -70,7 +92,14 @@ def evaluate(policy, task, cfg, *, n: Optional[int] = None, k: Optional[int] = N
         records.append(rec)
         if j < show:
             log(f"  [{s['question'][:44]}... gt={s.get('answer')}]\n  {text[:170]}")
-    return summarize_records(records, k, eval_sec=time.perf_counter() - t0)
+        if every and (j + 1) % every == 0 and j + 1 < n:
+            elapsed = seconds_before + time.perf_counter() - t0
+            save_json_atomic(dict(key=key, records=records, rng=rng_state(), seconds=elapsed),
+                             progress_path)
+            log(f"  evaluated {j + 1}/{n} questions ({elapsed / 60:.1f} min)")
+    if every:
+        Path(progress_path).unlink(missing_ok=True)
+    return summarize_records(records, k, eval_sec=seconds_before + time.perf_counter() - t0)
 
 
 def summarize_records(records: list, k: int, eval_sec: float = 0.0) -> dict:

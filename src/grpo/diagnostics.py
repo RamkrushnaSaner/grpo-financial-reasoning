@@ -22,24 +22,28 @@ Four measurements, each of which decides a setting or a number in the docs:
    and answer length on the first held-out questions, with the config's
    evaluation decoding and with plain greedy (no repetition penalty).
 
-Nothing here is cached or written to a run directory: the adapter is reset
-after every timed update, and the result is one JSON file.
+Nothing is written to a run directory: the adapter is reset after every timed
+update, and the result is one JSON file. While it runs, the report so far is
+saved next to that file after each section, so an interrupted ``grpo diagnose``
+resumes at the first unfinished section.
 """
 from __future__ import annotations
 
 import platform
 import time
 from importlib import metadata
-from typing import Callable, Dict, List, Optional, Sequence
+from pathlib import Path
+from typing import Callable, Dict, List, Optional, Sequence, Union
 
 import numpy as np
 import torch
 
 from .algorithm import build_prompt_ids, decoding_kwargs, generate_group, grpo_step, true_lengths
+from .config import fingerprint_of
 from .experiment import _free_gpu, _hardware, _model_info, _peak_memory_gb, _reset_peak_memory
 from .model import load_policy
 from .rewards import build_reward
-from .utils import set_seed
+from .utils import load_json, save_json_atomic, set_seed
 
 LIBRARIES = ("torch", "transformers", "peft", "bitsandbytes", "accelerate", "numpy")
 
@@ -215,36 +219,85 @@ def _precision(cfg, policy=None) -> str:
     return f"unquantised {max(dtypes, key=dtypes.get)}"
 
 
+DIAGNOSE_KEYS = ("experiment.seed", "model", "task", "reward", "algorithm", "sampling",
+                 "training", "evaluation")
+
+
 def diagnose(cfg, *, questions: int = 4, eval_questions: int = 30, speed: bool = True,
-             log: Callable = print) -> Dict[str, object]:
+             log: Callable = print,
+             partial_path: Optional[Union[str, Path]] = None) -> Dict[str, object]:
+    """Every measurement in the module docstring, section by section.
+
+    With ``partial_path``, the report so far is saved there after each section,
+    and a rerun with the same settings skips the sections already measured (the
+    model is loaded only if a section still needs it). The file is deleted when
+    the report is complete.
+    """
     from .data import build_task
     task = build_task(cfg.task)
-    report: Dict[str, object] = dict(config=cfg.experiment.name, environment=environment())
-    set_seed(cfg.experiment.seed)
-    policy = load_policy(cfg.model)
-    log(f"[diagnose] {cfg.model.name} ({cfg.model.loader}, {_precision(cfg, policy)} weights)")
-    report["model"] = model_facts(policy)
+    fp = fingerprint_of(cfg, DIAGNOSE_KEYS, extra=dict(questions=questions,
+                                                       eval_questions=eval_questions,
+                                                       speed=speed))
+    report: Dict[str, object] = {}
+    if partial_path and Path(partial_path).exists():
+        try:
+            saved = load_json(partial_path)
+        except (OSError, ValueError):
+            saved = {}
+        if saved.get("_fingerprint") == fp:
+            report = saved["report"]
+            log(f"[diagnose] resuming: {', '.join(k for k in report if k not in ('config',))} "
+                f"already measured")
+    if not report:
+        report = dict(config=cfg.experiment.name, environment=environment())
+
+    def done(section: str, value) -> None:
+        report[section] = value
+        if partial_path:
+            save_json_atomic(dict(_fingerprint=fp, report=report), partial_path)
+
     hf = cfg.model.loader == "hf_lora"
-    report["sampling_gap"] = (sampling_gap(policy, task, cfg, questions) if hf else
-                              dict(skipped="needs a Hugging Face model"))
-    if eval_questions:
-        report["evaluation_decoding"] = evaluation_decoding_effect(policy, task, cfg,
-                                                                   eval_questions)
+    runs = report.setdefault("speed", {}) if speed else {}
+    need_mine = ("model" not in report or "sampling_gap" not in report
+                 or (eval_questions and "evaluation_decoding" not in report)
+                 or (speed and "config" not in report.get("speed_runs", {})))
+    if need_mine:
+        set_seed(cfg.experiment.seed)
+        policy = load_policy(cfg.model)
+        log(f"[diagnose] {cfg.model.name} ({cfg.model.loader}, "
+            f"{_precision(cfg, policy)} weights)")
+        if "model" not in report:
+            done("model", model_facts(policy))
+        if "sampling_gap" not in report:
+            done("sampling_gap", sampling_gap(policy, task, cfg, questions) if hf else
+                 dict(skipped="needs a Hugging Face model"))
+        if eval_questions and "evaluation_decoding" not in report:
+            done("evaluation_decoding",
+                 evaluation_decoding_effect(policy, task, cfg, eval_questions))
+        if speed and "config" not in report.get("speed_runs", {}):
+            label = _precision(cfg, policy)
+            log(f"[diagnose] timing GRPO steps, {label} weights")
+            runs[label] = step_speed(policy, task, cfg, _group_sizes(cfg))
+            done("speed_runs", {**report.get("speed_runs", {}), "config": label})
+        del policy
+        _free_gpu()
     if speed:
-        mine = _precision(cfg, policy)
-        sizes = _group_sizes(cfg)
-        report["speed"] = {mine: step_speed(policy, task, cfg, sizes)}
-        report["estimate_minutes"] = estimate_minutes(cfg, report["speed"][mine],
-                                                      report.get("evaluation_decoding"))
-        if hf and torch.cuda.is_available():       # 4-bit needs a GPU: compare both there
+        mine = runs[report["speed_runs"]["config"]]
+        report["estimate_minutes"] = estimate_minutes(cfg, mine, report.get("evaluation_decoding"))
+        if hf and torch.cuda.is_available() and "other" not in report["speed_runs"]:
             other = cfg.with_overrides({"model.load_in_4bit": not cfg.model.load_in_4bit})
+            log(f"[diagnose] timing GRPO steps, {_precision(other)} weights")
+            policy = load_policy(other.model)
+            label = _precision(other, policy)
+            runs[label] = step_speed(policy, task, other, _group_sizes(cfg))
+            done("speed_runs", {**report["speed_runs"], "other": label})
             del policy
             _free_gpu()
-            log(f"[diagnose] timing {_precision(other)} weights")
-            policy = load_policy(other.model)
-            report["speed"][_precision(other, policy)] = step_speed(policy, task, other, sizes)
-    del policy
-    _free_gpu()
+    report.pop("speed_runs", None)
+    if not speed:
+        report.pop("speed", None)
+    if partial_path:
+        Path(partial_path).unlink(missing_ok=True)
     return report
 
 

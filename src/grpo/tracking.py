@@ -65,12 +65,16 @@ def _jsonable(v: Any) -> Any:
 
 
 class MetricsWriter:
-    """Append-only JSONL: one record per training step."""
+    """Append-only JSONL: one record per training step.
 
-    def __init__(self, path: Union[str, Path]):
+    A fresh run starts a fresh stream; a resumed run starts from the records its
+    checkpoint holds, so steps logged after the checkpoint but before the
+    interruption are not duplicated."""
+
+    def __init__(self, path: Union[str, Path], records: Optional[list] = None):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text("")                       # a fresh run starts a fresh stream
+        self.path.write_text("".join(json.dumps(_jsonable(r)) + "\n" for r in records or []))
 
     def write(self, record: Dict[str, Any]) -> None:
         with open(self.path, "a") as f:

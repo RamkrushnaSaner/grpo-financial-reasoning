@@ -216,3 +216,105 @@ def test_training_logs_truncation_entropy_and_all_wrong_groups(policy, cfg, tmp_
                 "entropy_last", "nonfinite_steps", "first_update_kl", "strict_first",
                 "strict_last"):
         assert key in result["summary"], key
+
+
+# ---------------------------------------------------------------- checkpoints and resume
+class _Disconnect(Exception):
+    """Stands in for a Colab runtime dying mid-training."""
+
+
+def _dies_after(n_steps):
+    import grpo.training as training
+    real, calls = training.grpo_step, {"n": 0}
+
+    def step(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] > n_steps:
+            raise _Disconnect
+        return real(*args, **kwargs)
+    return step
+
+
+def _ckpt_cfg(tmp_path, **training):
+    return tiny_config(tmp_path, training={**dict(steps=8, window=4, checkpoint_every=3),
+                                           **training})
+
+
+def _same(a, b):
+    import json
+    return json.dumps(a, sort_keys=True, default=str) == json.dumps(b, sort_keys=True, default=str)
+
+
+def _interrupted_run(tmp_path, monkeypatch, cfg, after=7):
+    import grpo.training as training
+    run_dir = tmp_path / "run"
+    monkeypatch.setattr(training, "grpo_step", _dies_after(after))
+    with pytest.raises(_Disconnect):
+        train(tiny_policy(), TASK, cfg, run_dir, log=lambda *a: None)
+    monkeypatch.undo()
+    return run_dir
+
+
+def _assert_matches_uninterrupted(tmp_path, cfg, policy, result, run_dir):
+    ref_policy = tiny_policy()
+    ref = train(ref_policy, TASK, cfg, tmp_path / "ref", log=lambda *a: None)
+    for k, v in ref_policy.snapshot().items():
+        assert torch.equal(policy.snapshot()[k], v), k
+    assert _same(result["history"], ref["history"]) and result["samples"] == ref["samples"]
+    assert read_metrics(run_dir / "metrics.jsonl") == read_metrics(tmp_path / "ref" /
+                                                                 "metrics.jsonl")
+
+
+def test_interrupted_training_resumes_bit_for_bit(tmp_path, monkeypatch):
+    """Killed after 7 of 8 steps (checkpoints after steps 3 and 6), then resumed
+    in a fresh policy object: same adapter, history and metrics stream as a run
+    that was never interrupted; step 7 is logged once, not twice."""
+    cfg = _ckpt_cfg(tmp_path)
+    run_dir = _interrupted_run(tmp_path, monkeypatch, cfg)
+    assert (run_dir / "checkpoint.pt").exists() and (run_dir / "checkpoint.prev.pt").exists()
+    assert len(read_metrics(run_dir / "metrics.jsonl")) == 7
+    logs, policy = [], tiny_policy()
+    result = train(policy, TASK, cfg, run_dir, log=logs.append)
+    assert any("resumed from the checkpoint after step 6/8" in m for m in logs)
+    _assert_matches_uninterrupted(tmp_path, cfg, policy, result, run_dir)
+    assert not list(run_dir.glob("checkpoint*"))                   # removed when finished
+
+
+def test_unreadable_checkpoint_falls_back_to_the_previous_one(tmp_path, monkeypatch):
+    """A disconnect while Drive was still syncing can leave the newest file
+    truncated: the run resumes from the one before and still ends identical."""
+    cfg = _ckpt_cfg(tmp_path)
+    run_dir = _interrupted_run(tmp_path, monkeypatch, cfg)
+    (run_dir / "checkpoint.pt").write_bytes(b"truncated")
+    logs, policy = [], tiny_policy()
+    result = train(policy, TASK, cfg, run_dir, log=logs.append)
+    assert any("unreadable" in m for m in logs)
+    assert any("resumed from the checkpoint after step 3/8" in m for m in logs)
+    _assert_matches_uninterrupted(tmp_path, cfg, policy, result, run_dir)
+
+
+def test_checkpoint_from_other_settings_is_not_resumed(tmp_path, monkeypatch):
+    run_dir = _interrupted_run(tmp_path, monkeypatch, _ckpt_cfg(tmp_path))
+    logs = []
+    train(tiny_policy(), TASK, _ckpt_cfg(tmp_path, lr=2e-5), run_dir, log=logs.append)
+    assert any("other settings: ignored" in m for m in logs)
+    assert not any("resumed" in m for m in logs)
+
+
+def test_checkpoint_cadence_never_changes_a_fingerprint(tmp_path):
+    """How often progress is saved cannot change a result, so it must not
+    invalidate cached stages either."""
+    from grpo.config import fingerprint_of
+    from grpo.experiment import EVAL_KEYS
+    from grpo.training import TRAINING_SECTIONS
+    cfg = _ckpt_cfg(tmp_path)
+    other = cfg.with_overrides({"training.checkpoint_every": 0, "evaluation.save_every": 1})
+    for keys in (TRAINING_SECTIONS, EVAL_KEYS, ("training", "evaluation")):
+        assert fingerprint_of(cfg, keys) == fingerprint_of(other, keys)
+    assert fingerprint_of(cfg, ("training",)) != \
+        fingerprint_of(cfg.with_overrides({"training.lr": 2e-5}), ("training",))
+
+
+def test_no_checkpoints_when_disabled(tmp_path, monkeypatch):
+    run_dir = _interrupted_run(tmp_path, monkeypatch, _ckpt_cfg(tmp_path, checkpoint_every=0))
+    assert not list(run_dir.glob("checkpoint*"))
