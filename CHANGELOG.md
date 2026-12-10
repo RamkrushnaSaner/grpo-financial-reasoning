@@ -54,6 +54,39 @@ settings.
   so runs that differ only in their training seed share one base-model
   evaluation.
 
+**Answer checking**
+- Answers are correct within 0.5% of the label (`task.tolerance_mode:
+  relative`, `task.rel_tolerance`), with a small floor near zero (±0.05 points
+  for a percentage). The fixed tolerances of Run 6 (±$0.10, ±0.5 points) were
+  up to 4% of a small answer: they credited probe A4's 4.8 × 1.06 = 5.184 for
+  5.088, 99% of projections computed with a growth rate one point off and 98%
+  of sums 0.1 off. Under the new rule those slips are all rejected, and every
+  correct answer, exact or rounded to two decimals, still passes.
+  One rounding is now rejected: projections rounded to one decimal ($2.5B for
+  $2.53B). `tools/tolerance_study.py` prints both rules side by side;
+  `run6.yaml` keeps the absolute rule (`tolerance_mode: absolute`) and scores
+  exactly as before (0 differences in 23,500 checks).
+  The tolerance is shared by the reward and the evaluation, so base-model
+  numbers under `base.yaml` change again.
+- The format reward and the format metric count an answer as formatted only
+  when the strict parser reads an `Answer: <number>` from it
+  (`task.strict_format`). The tag alone ("The Answer: is 7 then 8",
+  "**Answer:** 25") used to earn the bonus while `correct_gated` and strict
+  accuracy read no answer from the same text. In the golden test's group, 2 of
+  6 answers were such tags; the test now builds Run 6's reward explicitly.
+  `run6.yaml` keeps the tag check (`strict_format: false`), so its format
+  numbers stay comparable with the reported 61.7% → 20.0%.
+- The number parser reads thousands separators ("Answer: $1,234.50" was read
+  as 1), a Unicode minus ("Answer: −5.2" had no strict answer and the fallback
+  read +5.2) and a minus before the dollar sign ("-$5.2"). On random texts
+  without these patterns it reads exactly what Run 6's parser read
+  (`test_parser_changes_nothing_else`). No label in today's dataset reaches
+  1,000 (the largest is 50); 44 of `base.yaml`'s 650 labels are negative, so
+  the minus matters if the model writes "−".
+  `run6.yaml` keeps the old parser (`legacy_parser: true`); with all three
+  legacy options it scores 20,000 random texts exactly as the code before
+  this change did.
+
 **Comparing runs**
 - `grpo sweep CONFIG ... --seeds 1 2 3` runs each config once per training seed
   (directories `<name>_s<seed>`); `make noise-floor` does this for `base.yaml`.
@@ -78,7 +111,7 @@ settings.
   on a Colab T4, and writes one summary JSON to Google Drive.
 
 **Testing**
-- 28 mutations (6 new). Two entries had gone stale when the step was edited for
+- 35 mutations (13 new). Two entries had gone stale when the step was edited for
   telemetry; `test_every_mutation_still_applies` now fails fast when that happens.
 - Every maintained notebook's Python cells must compile, and the `grpo`
   commands and configs they name must exist.

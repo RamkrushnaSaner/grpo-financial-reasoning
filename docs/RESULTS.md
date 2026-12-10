@@ -67,7 +67,7 @@ Produced by `notebooks/archive/grpo_master.ipynb`; reproduced by `configs/run6.y
 
 **Changes**
 - **A1, sum of three values.** Base: `(2.7 + 2.4 + 3.6) * 3 = 24.3`; trained: `2.7 + 2.4 + 3.6 = 8.7`. Stopped multiplying the sum by 3.
-- **A4, projection.** Base: `4.8 × 1.06^10 = 8.3134` (ten years of growth for a one-year question). Trained: `4.8 × 1.06 = 5.184`. **Correction:** the formula is right but the arithmetic is wrong (4.8 × 1.06 = 5.088). It was scored correct because the label is 5.09 and the dollar tolerance is ±0.10. The improvement is formula selection, not a correct answer.
+- **A4, projection.** Base: `4.8 × 1.06^10 = 8.3134` (ten years of growth for a one-year question). Trained: `4.8 × 1.06 = 5.184`. **Correction:** the formula is right but the arithmetic is wrong (4.8 × 1.06 = 5.088). It was scored correct because the label is 5.09 and the dollar tolerance is ±0.10. The improvement is formula selection, not a correct answer. (Since 2.1, `base.yaml` checks answers to within 0.5% and rejects it; `run6.yaml` keeps the old rule.)
 - **B2, reverse direction.** Base looped in LaTeX and hit the 160-token cap; trained solved `3.0 / 0.25 = 12` in 108 tokens.
 - **D3, trivial lookup.** Base invented `$3.3 + $1.8 = $5.1`; trained answered 3.3.
 

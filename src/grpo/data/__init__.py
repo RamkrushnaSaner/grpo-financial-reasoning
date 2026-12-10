@@ -5,14 +5,19 @@ Built-in tasks register themselves on import. Add a task by subclassing
 """
 from .base import TASKS, Sample, Task, build_task
 from .financial import (
+    REL_TOLERANCE,
     TOLERANCE,
+    TOLERANCE_FLOOR,
     FinancialTask,
     build_messages,
     extract_answer,
+    follows_contract,
     generate,
     has_answer_tag,
     verify_answer,
 )
 
-__all__ = ["TASKS", "Sample", "Task", "build_task", "TOLERANCE", "FinancialTask",
-           "build_messages", "extract_answer", "generate", "has_answer_tag", "verify_answer"]
+__all__ = ["TASKS", "Sample", "Task", "build_task", "REL_TOLERANCE", "TOLERANCE",
+           "TOLERANCE_FLOOR", "FinancialTask",
+           "build_messages", "extract_answer", "follows_contract", "generate", "has_answer_tag",
+           "verify_answer"]

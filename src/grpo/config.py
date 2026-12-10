@@ -82,11 +82,22 @@ class TaskConfig:
     size: int = 500                   # questions generated
     train_pool: int = 400             # indices [0, train_pool) train; the rest are held out
     seed: int = 42                    # dataset generator seed
-    tolerance: Dict[str, float] = field(default_factory=dict)   # per answer type overrides
+    tolerance_mode: str = "relative"  # relative: within max(rel_tolerance * |answer|, floor);
+                                      # absolute: a fixed amount per answer type (Run 6)
+    rel_tolerance: float = 0.005      # relative mode: share of the answer accepted (0.5%)
+    tolerance: Dict[str, float] = field(default_factory=dict)   # per answer type overrides of
+                                      # the floor (relative) or the fixed amount (absolute)
     dedup_eval: bool = True           # skip held-out questions that repeat a training question
+    strict_format: bool = True        # format = an "Answer: <number>" the strict parser reads;
+                                      # false = the tag alone, as in Run 6
+    legacy_parser: bool = False       # true = Run 6's number parser: "1,234.50" read as 1,
+                                      # a Unicode minus dropped
 
     def __post_init__(self) -> None:
         _require(0 < self.train_pool < self.size, "task.train_pool must be inside (0, task.size)")
+        _require(self.tolerance_mode in ("relative", "absolute"),
+                 "task.tolerance_mode must be relative or absolute")
+        _require(0 <= self.rel_tolerance < 1, "task.rel_tolerance must be in [0, 1)")
 
 
 @dataclass(frozen=True)

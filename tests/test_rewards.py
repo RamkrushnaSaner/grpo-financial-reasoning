@@ -33,9 +33,44 @@ GATED = (("correct_gated", 1.0, {"lam": 0.3, "kappa": 0.2}), ("format", 0.1, {})
     ("Answer: 23%", 23.0), ("Answer: 8.4 B", 8.4), ("Answer: 5\nAnswer: 7.5", 7.5),
     ("Answer: $2.24", 2.24), ("Final Answer: 37%", 37.0), ("Answer: -12.5", -12.5),
     ("no numbers here", None),
+    ("Answer: $1,234.50", 1234.5), ("Answer: 12,345,678", 12345678.0),
+    ("Answer: \u22125.2", -5.2), ("Answer: -$5.2", -5.2), ("Answer: $-5.2", -5.2),
+    ("Answer: \uff0d3", -3.0),
+    ("Answer: 12,34", 12.0),                  # not groups of three: the number ends at the comma
+    ("Answer: 5, then 6", 5.0),
+    ("the total is 1,234.5", 1234.5),         # fallback
+    ("down \u22124.5%", -4.5),                # fallback keeps the Unicode minus
 ])
 def test_extract_answer(text, expected):
     assert extract_answer(text) == expected
+
+
+def test_legacy_parser_is_run6s():
+    """Run 6's parser read the thousands separator as the end of the number and
+    lost a Unicode minus: the strict pattern failed and the fallback read +5.2."""
+    assert extract_answer("Answer: $1,234.50", legacy=True) == 1.0
+    assert extract_answer("Answer: \u22125.2", legacy=True) == 5.2
+    assert extract_answer("Answer: \u22125.2", allow_fallback=False, legacy=True) is None
+    assert extract_answer("Answer: -$5.2", legacy=True) == 5.2
+
+
+def test_parser_changes_nothing_else():
+    """Differential check on random texts without commas, Unicode minus or a
+    minus before "$" or "-": the new parser reads exactly what Run 6's did."""
+    import random
+    import re
+    rng = random.Random(0)
+    pieces = ["Answer:", "Answer: ", "Final Answer:", "$", "-", ".", " ", "\n", "x", "%",
+              "0", "1", "7", "12", "3.5", "8.25.0.0", "B"]
+    checked = 0
+    for _ in range(5000):
+        text = "".join(rng.choice(pieces) for _ in range(rng.randint(1, 12)))
+        if re.search(r"-[$-]", text):
+            continue
+        checked += 1
+        for fb in (True, False):
+            assert extract_answer(text, fb) == extract_answer(text, fb, legacy=True), text
+    assert checked > 3000
 
 
 def test_malformed_number_does_not_crash():
@@ -56,7 +91,8 @@ def test_validation_suite_passes_and_rejects_unsafe_lambda():
 def test_graded_values():
     g = lambda p: graded_score(p, TRUTH, TASK.verify, 0.3, 0.2)
     assert g(39.0) == 1.0
-    assert g(38.7) == 1.0                                         # within tolerance
+    assert g(38.9) == 1.0                                         # within 0.5% of 39
+    assert abs(g(38.7) - 0.2887) < 1e-3                           # 0.77% off: partial credit
     assert abs(g(37.33) - 0.2422) < 1e-3
     assert g(256.5) < 1e-6
     assert g(float("nan")) == 0.0 and g(None) == 0.0
@@ -88,6 +124,19 @@ def test_gated_rejects_every_contract_violation():
     for text in ["8.7", "Final answer: 8.7", "Answer: eight point seven", "answer: 8.7"]:
         assert gated.score(text, s)[1]["correct_gated"] == 0.0, text
     assert gated.score("Answer: 8.7", s)[1]["correct_gated"] == 1.0
+
+
+def test_format_bonus_needs_a_number_the_strict_parser_reads():
+    """Run 6 paid the 0.1 format bonus for the tag alone; the gated correctness
+    component then read no answer from the same text."""
+    s = {"answer": 7.0, "answer_type": "dollar"}
+    legacy = FinancialTask(size=10, train_pool=8, strict_format=False)
+    tag_only = "The Answer: is 7 then 8"
+    for comps in (GRADED, BINARY, GATED):
+        assert reward(*comps).score(tag_only, s)[1]["format"] == 0.0
+        assert reward(*comps).score("Answer: 7", s)[1]["format"] == 1.0
+    old = build_reward(RewardConfig(tuple(RewardComponentConfig(*c) for c in GATED)), legacy)
+    assert old.score(tag_only, s)[1] == {"correct_gated": 0.0, "format": 1.0}
 
 
 def test_binary_reproduces_the_original_reward():

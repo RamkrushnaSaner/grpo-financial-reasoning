@@ -44,7 +44,9 @@ Reward components (`grpo.rewards.components`, selected in `reward.components`):
 | `correct_binary` | pass/fail | parser fallback allowed |
 | `correct_graded` | partial credit | parser fallback allowed (the Run 6 reward) |
 | `correct_gated` | partial credit **only** for `Answer: <number>` | proposed fix; not yet validated |
-| `format` | — | 1 if the completion contains `Answer:` |
+| `format` | — | 1 if the strict parser reads an `Answer: <number>` (Run 6 and `strict_format: false`: the tag alone) |
+
+A component counts an answer as correct when it lies within 0.5% of the label (`task.tolerance_mode: relative`; a small floor near zero, e.g. ±0.05 points for a percentage). The tolerance is shared by the reward and the evaluation metric. It absorbs rounding to two decimals but not arithmetic slips: Run 6's absolute rule (±$0.10, ±0.5 points; `run6.yaml`) accepted 99% of projections computed with a growth rate one point off. `tools/tolerance_study.py` prints the comparison.
 
 The four reward "arms" of the original project are combinations of these: `binary` = correct_binary + 0.1·format, `graded` = correct_graded + 0.1·format, `graded_nofmt` = correct_graded, `graded_gated` = correct_gated + 0.1·format.
 

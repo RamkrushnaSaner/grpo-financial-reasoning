@@ -29,44 +29,104 @@ import numpy as np
 from .base import TASKS, Sample, Task
 from .financial_probes import PROBES
 
+# ------------------------------------------------------------------ tolerance
+# "relative" (default since 2.1): correct when |pred - answer| <= max(REL_TOLERANCE * |answer|,
+# floor). 0.5% absorbs rounding (every label is the shown numbers' result to two decimals, so
+# an exact or two-decimal answer is always accepted) but not arithmetic: probe A4's 5.184 for
+# 5.088 is 1.9% off. The floor only matters near zero, e.g. a 0.4% growth rate.
+# "absolute" is the Run 6 rule: +/-0.5 points, +/-$0.10, ... whatever the answer's size, which
+# credited 99% of projections computed with a growth rate one point off (tools/tolerance_study.py).
+TOLERANCE_MODES = ("relative", "absolute")
+REL_TOLERANCE = 0.005
+TOLERANCE_FLOOR: Dict[str, float] = {"percentage": 0.05, "dollar": 0.005, "ratio": 0.005,
+                                     "integer": 0.0}
 TOLERANCE: Dict[str, float] = {"percentage": 0.5, "dollar": 0.1, "ratio": 0.01, "integer": 0.0}
+_FLOAT_SLACK = 1e-9     # so an answer exactly on the bound is not rejected by float rounding
 
 # ------------------------------------------------------------------ output contract
 ANSWER_TAG = "Answer:"
-ANSWER_RE = re.compile(r"Answer:\s*\$?(-?\d+(?:\.\d+)?)")
-NUMBER_RE = re.compile(r"-?\d+(?:\.\d+)?")
+# A number: digits with an optional decimal part, or digits grouped in threes by commas
+# ("1,234.50"). Never [\d.]+: it matches "8.25.0.0", and float() then raises inside a
+# rollout loop.
+_NUM = r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?"
+# The sign may come before or after the dollar sign: "-$5.2" and "$-5.2".
+ANSWER_RE = re.compile(rf"Answer:\s*(-?)\$?(-?)({_NUM})")
+NUMBER_RE = re.compile(rf"-?(?:{_NUM})")
+# Unicode minus signs a model may write instead of "-": the minus sign, small and
+# full-width hyphen-minus. Without this "Answer: \u22125.2" has no strict answer and the
+# fallback reads +5.2.
+_MINUS = str.maketrans({"\u2212": "-", "\ufe63": "-", "\uff0d": "-"})
+# Run 6's patterns (task.legacy_parser): "1,234.50" reads as 1, a Unicode minus is lost.
+LEGACY_ANSWER_RE = re.compile(r"Answer:\s*\$?(-?\d+(?:\.\d+)?)")
+LEGACY_NUMBER_RE = re.compile(r"-?\d+(?:\.\d+)?")
 
 
-def extract_answer(text: str, allow_fallback: bool = True) -> Optional[float]:
+def _number(text: str) -> float:
+    return float(text.replace(",", ""))
+
+
+def extract_answer(text: str, allow_fallback: bool = True,
+                   legacy: bool = False) -> Optional[float]:
     """The last ``Answer: <number>`` wins. With ``allow_fallback`` the last number
     anywhere in the text is used when there is no tag. Never raises.
 
-    The number pattern is ``-?\\d+(?:\\.\\d+)?``, not ``[\\d.]+``: the latter
-    matches strings such as ``8.25.0.0`` and ``float()`` then raises inside a
-    rollout loop.
+    Reads thousands separators ("1,234.50" -> 1234.5), a Unicode minus
+    ("\u22125.2" -> -5.2) and a sign before the dollar sign ("-$5.2").
+    ``legacy=True`` is Run 6's parser, which read those as 1, +5.2 (fallback)
+    and +5.2 (fallback).
 
     Measured: the fallback decouples correctness from format. In Run 6 the
     model learned to write "Final answer: 8.7", which the fallback parses, so
     format compliance fell 61.7% -> 20.0%. ``correct_gated`` uses
     ``allow_fallback=False``.
     """
+    if legacy:
+        m = LEGACY_ANSWER_RE.findall(text)
+        if m:
+            return float(m[-1])
+        nums = LEGACY_NUMBER_RE.findall(text) if allow_fallback else []
+        return float(nums[-1]) if nums else None
+    text = text.translate(_MINUS)
     m = ANSWER_RE.findall(text)
     if m:
-        return float(m[-1])
+        before, after, digits = m[-1]
+        value = _number(digits)
+        return -value if "-" in (before, after) else value
     if not allow_fallback:
         return None
     nums = NUMBER_RE.findall(text)
-    return float(nums[-1]) if nums else None
+    return _number(nums[-1]) if nums else None
 
 
 def has_answer_tag(text: str) -> bool:
+    """Run 6's format check: the tag anywhere, with or without a number after it."""
     return ANSWER_TAG in text
 
 
-def verify_answer(predicted, ground_truth, answer_type, tolerance: Optional[Dict] = None) -> float:
-    """1.0 if ``predicted`` matches within the type's absolute tolerance, else 0.0.
+def follows_contract(text: str, legacy_parser: bool = False) -> bool:
+    """The output contract: an ``Answer: <number>`` the strict parser can read.
+
+    The format reward and the format metric use this, so they agree with
+    ``correct_gated`` and strict accuracy. Run 6's tag-only check
+    (``has_answer_tag``) paid the format bonus for "The Answer: is 7 then 8",
+    from which the strict parser reads no answer at all."""
+    return extract_answer(text, allow_fallback=False, legacy=legacy_parser) is not None
+
+
+def verify_answer(predicted, ground_truth, answer_type, tolerance: Optional[Dict] = None,
+                  mode: str = "relative", rel: float = REL_TOLERANCE) -> float:
+    """1.0 if ``predicted`` matches ``ground_truth``, else 0.0.
+
+    ``mode="relative"``: within ``max(rel * |truth|, floor)``, the floor per answer
+    type from ``tolerance`` (default ``TOLERANCE_FLOOR``). ``mode="absolute"``:
+    within the type's fixed tolerance from ``tolerance`` (default ``TOLERANCE``),
+    the Run 6 rule. Integers match after rounding in both modes.
+
     None-safe and NaN-safe; never raises (an exception inside a rollout loop
-    looks like a hang, not an error)."""
+    looks like a hang, not an error).
+    """
+    if mode not in TOLERANCE_MODES:
+        raise ValueError(f"tolerance mode must be one of {TOLERANCE_MODES}, got {mode!r}")
     if predicted is None or ground_truth is None:
         return 0.0
     try:
@@ -77,8 +137,12 @@ def verify_answer(predicted, ground_truth, answer_type, tolerance: Optional[Dict
         return 0.0
     if answer_type == "integer":
         return 1.0 if round(p) == round(g) else 0.0
-    tol = (tolerance or TOLERANCE).get(answer_type, TOLERANCE.get(answer_type, 0.01))
-    return 1.0 if abs(p - g) <= tol else 0.0
+    if mode == "absolute":
+        tol = (tolerance or TOLERANCE).get(answer_type, TOLERANCE.get(answer_type, 0.01))
+        return 1.0 if abs(p - g) <= tol else 0.0
+    floor = (tolerance or TOLERANCE_FLOOR).get(answer_type,
+                                               TOLERANCE_FLOOR.get(answer_type, 0.005))
+    return 1.0 if abs(p - g) <= max(rel * abs(g), floor) + _FLOAT_SLACK else 0.0
 
 
 # ------------------------------------------------------------------ generator
@@ -152,10 +216,17 @@ class FinancialTask(Task):
     name = "financial"
 
     def __init__(self, size: int = 500, seed: int = 42, train_pool: int = 400, version: int = 2,
-                 tolerance: Optional[Dict[str, float]] = None, dedup_eval: bool = True):
+                 tolerance: Optional[Dict[str, float]] = None, dedup_eval: bool = True,
+                 tolerance_mode: str = "relative", rel_tolerance: float = REL_TOLERANCE,
+                 strict_format: bool = True, legacy_parser: bool = False):
+        if tolerance_mode not in TOLERANCE_MODES:
+            raise ValueError(f"tolerance_mode must be one of {TOLERANCE_MODES}")
         self.version = version
         self.dedup_eval = dedup_eval
-        self.tolerance = {**TOLERANCE, **(tolerance or {})}
+        self.tolerance_mode, self.rel_tolerance = tolerance_mode, rel_tolerance
+        self.strict_format, self.legacy_parser = strict_format, legacy_parser
+        base = TOLERANCE_FLOOR if tolerance_mode == "relative" else TOLERANCE
+        self.tolerance = {**base, **(tolerance or {})}
         self.samples = generate(size, seed, version)
         if not 0 < train_pool < size:
             raise ValueError("train_pool must be inside (0, size)")
@@ -164,19 +235,23 @@ class FinancialTask(Task):
     @classmethod
     def from_config(cls, cfg) -> "FinancialTask":
         return cls(size=cfg.size, seed=cfg.seed, train_pool=cfg.train_pool,
-                   version=cfg.version, tolerance=cfg.tolerance, dedup_eval=cfg.dedup_eval)
+                   version=cfg.version, tolerance=cfg.tolerance, dedup_eval=cfg.dedup_eval,
+                   tolerance_mode=cfg.tolerance_mode, rel_tolerance=cfg.rel_tolerance,
+                   strict_format=cfg.strict_format, legacy_parser=cfg.legacy_parser)
 
     def messages(self, sample: Sample) -> List[dict]:
         return build_messages(sample)
 
     def parse(self, text: str, strict: bool = False) -> Optional[float]:
-        return extract_answer(text, allow_fallback=not strict)
+        return extract_answer(text, allow_fallback=not strict, legacy=self.legacy_parser)
 
     def verify(self, pred, sample: Sample) -> bool:
         return verify_answer(pred, sample.get("answer"), sample.get("answer_type"),
-                             self.tolerance) == 1.0
+                             self.tolerance, self.tolerance_mode, self.rel_tolerance) == 1.0
 
     def follows_format(self, text: str) -> bool:
+        if self.strict_format:
+            return follows_contract(text, self.legacy_parser)
         return has_answer_tag(text)
 
     def subgroup(self, sample: Sample) -> str:
