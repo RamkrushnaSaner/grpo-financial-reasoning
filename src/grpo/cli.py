@@ -70,21 +70,25 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--eval-questions", type=int, default=30,
                    help="held-out questions for the evaluation-decoding check (0 skips it)")
     p.add_argument("--no-speed", action="store_true", help="skip the timing of GRPO steps")
+    p.add_argument("--fresh", action="store_true",
+                   help="discard the progress of an interrupted run and measure everything")
     return ap
 
 
 def cmd_diagnose(args) -> None:
     from .config import load_config
     from .diagnostics import diagnose, format_report
-    from .utils import save_json
+    from .utils import save_json_atomic
 
     cfg = load_config(args.config, args.overrides)
     out = Path(args.out) if args.out else \
         Path(cfg.experiment.output_dir) / f"diagnose_{cfg.experiment.name}.json"
+    partial = out.with_name(out.name + ".partial")
+    if args.fresh:
+        partial.unlink(missing_ok=True)
     report = diagnose(cfg, questions=args.questions, eval_questions=args.eval_questions,
-                      speed=not args.no_speed)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    save_json(report, out)
+                      speed=not args.no_speed, partial_path=partial)
+    save_json_atomic(report, out)
     print(format_report(report))
     print(f"\nwrote {out}")
 

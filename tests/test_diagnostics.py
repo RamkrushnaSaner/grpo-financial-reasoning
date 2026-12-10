@@ -49,3 +49,30 @@ def test_diagnose_command_writes_the_report(tmp_path, capsys):
     assert r["config"] == "cpu_smoke" and "speed" not in r
     assert "Model commit" in capsys.readouterr().out
     assert yaml.safe_load(out.read_text())                          # plain JSON
+
+
+def test_interrupted_diagnose_resumes_at_the_first_unfinished_section(tmp_path, monkeypatch):
+    import grpo.diagnostics as d
+
+    class Disconnect(Exception):
+        pass
+
+    def dying(*args, **kwargs):
+        raise Disconnect
+    cfg = load_config(SMOKE, [f"experiment.output_dir={tmp_path}"])
+    partial = tmp_path / "diag.json.partial"
+    monkeypatch.setattr(d, "step_speed", dying)
+    with pytest.raises(Disconnect):
+        diagnose(cfg, questions=1, eval_questions=2, log=lambda *a: None, partial_path=partial)
+    monkeypatch.undo()
+    assert {"model", "sampling_gap", "evaluation_decoding"} <= \
+        set(json.loads(partial.read_text())["report"])
+    monkeypatch.setattr(d, "evaluation_decoding_effect", dying)       # must not run again
+    logs = []
+    r = diagnose(cfg, questions=1, eval_questions=2, log=logs.append, partial_path=partial)
+    assert any("resuming" in m for m in logs)
+    assert r["speed"] and r["evaluation_decoding"]["questions"] == 2
+    assert "speed_runs" not in r and not partial.exists()
+    other = diagnose(cfg.with_overrides({"task.seed": 7}), questions=1, eval_questions=0,
+                     speed=False, log=lambda *a: None, partial_path=partial)
+    assert "evaluation_decoding" not in other and "speed" not in other

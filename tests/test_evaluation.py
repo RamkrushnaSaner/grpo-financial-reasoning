@@ -259,3 +259,59 @@ def test_mean_sd():
     assert (s["min"], s["max"]) == (0.1, 0.3)
     one = mean_sd([0.5])
     assert one["mean"] == 0.5 and one["sd"] != one["sd"]  # nan: one value has no spread
+
+
+# ---------------------------------------------------------------- resumable evaluation
+class _Disconnect(Exception):
+    pass
+
+
+def _resume_cfg(cfg):
+    return cfg.with_overrides({"evaluation.n": 7, "evaluation.k": 2, "evaluation.save_every": 2,
+                               "evaluation.k_questions": 0})
+
+
+def _interrupt_evaluation(monkeypatch, policy, task, cfg, path, after_calls):
+    real, calls = policy.model.generate, {"n": 0}
+
+    def dying(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] > after_calls:
+            raise _Disconnect
+        return real(*args, **kwargs)
+    monkeypatch.setattr(policy.model, "generate", dying)
+    with pytest.raises(_Disconnect):
+        evaluate(policy, task, cfg, log=lambda *a: None, progress_path=path, fingerprint="fp")
+    monkeypatch.undo()
+
+
+def test_interrupted_evaluation_resumes_with_identical_records(tmp_path, monkeypatch, cfg):
+    """Killed during question 6 of 7 (progress saved after questions 2 and 4):
+    the resumed evaluation restores the RNG and ends with exactly the records,
+    including the sampled pass@k counts, of an uninterrupted one."""
+    from grpo.testing import tiny_policy
+    c, task, policy = _resume_cfg(cfg), FinancialTask(version=1), make_trained(tiny_policy())
+    ref = evaluate(policy, task, c, log=lambda *a: None)
+    path = tmp_path / "eval.partial.json"
+    _interrupt_evaluation(monkeypatch, policy, task, c, path, after_calls=10)
+    assert path.exists()
+    logs = []
+    out = evaluate(policy, task, c, log=logs.append, progress_path=path, fingerprint="fp")
+    assert any("resumed evaluation after question 4/7" in m for m in logs)
+    assert out["records"] == ref["records"]
+    assert {k: v for k, v in out.items() if k not in ("records", "eval_sec")} == \
+        {k: v for k, v in ref.items() if k not in ("records", "eval_sec")}
+    assert not path.exists()
+
+
+def test_evaluation_progress_from_other_settings_is_not_resumed(tmp_path, monkeypatch, cfg):
+    from grpo.testing import tiny_policy
+    c, task, policy = _resume_cfg(cfg), FinancialTask(version=1), tiny_policy()
+    path = tmp_path / "eval.partial.json"
+    _interrupt_evaluation(monkeypatch, policy, task, c, path, after_calls=10)
+    logs = []
+    evaluate(policy, task, c, log=logs.append, progress_path=path, fingerprint="other")
+    assert not any("resumed" in m for m in logs)
+    path.write_text("{truncated")
+    evaluate(policy, task, c, log=logs.append, progress_path=path, fingerprint="fp")
+    assert any("unreadable" in m for m in logs)
