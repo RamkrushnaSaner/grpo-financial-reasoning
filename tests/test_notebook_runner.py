@@ -166,6 +166,38 @@ def test_terminate_stops_the_whole_process_group():
     assert proc.poll() is not None
 
 
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="PR_SET_PDEATHSIG is Linux")
+def test_a_stage_dies_with_the_kernel(tmp_path):
+    """Killing the process that runs the stage (the notebook kernel) must not leave
+    the stage running on its own."""
+    import os
+    import signal
+    import time
+    pid_file = tmp_path / "pid"
+    stage_cmd = _py(f"import os, time; open({str(pid_file)!r}, 'w').write(str(os.getpid())); "
+                    f"time.sleep(60)")
+    kernel = subprocess.Popen(_py(
+        "from grpo.notebook import Stage, StageRunner; "
+        f"StageRunner({str(tmp_path / 'out')!r}, code_version='c').run("
+        f"Stage('s', 'S', command={stage_cmd!r}))"))
+    for _ in range(100):
+        if pid_file.exists() and pid_file.read_text():
+            break
+        time.sleep(0.1)
+    child = int(pid_file.read_text())
+    kernel.send_signal(signal.SIGKILL)
+    kernel.wait()
+    for _ in range(50):
+        try:
+            os.kill(child, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.1)
+    else:
+        os.kill(child, signal.SIGKILL)
+        pytest.fail("the stage outlived the kernel")
+
+
 def test_status_table_and_resources(tmp_path):
     r, _ = _runner(tmp_path)
     stages = [Stage("a", "Alpha", func=lambda runner: {}), Stage("b", "Beta", func=lambda x: {})]

@@ -288,7 +288,8 @@ class StageRunner:
             proc = subprocess.Popen(cmd, cwd=self.cwd, env={**self.env, **stage.env},
                                     stdout=subprocess.PIPE,
                                     stderr=subprocess.STDOUT, text=True, bufsize=1,
-                                    errors="replace", start_new_session=True)
+                                    errors="replace", start_new_session=True,
+                                    preexec_fn=_die_with_parent)
 
             def pump() -> None:
                 assert proc.stdout is not None
@@ -352,6 +353,20 @@ class StageRunner:
             rows.append(f"{i:>2}  {s.title[:37]:<38}{status:<13}{minutes:>8}  "
                         f"{(note[0] if note else '')[:60]}")
         return "\n".join(rows)
+
+
+def _die_with_parent() -> None:
+    """In the stage's process (Linux): receive SIGTERM when the notebook kernel dies
+    (Runtime -> Restart session, a crash), so no orphaned stage keeps running on the
+    GPU and later races a resumed one for the same checkpoint files."""
+    if not sys.platform.startswith("linux"):
+        return
+    try:
+        import ctypes
+        import signal
+        ctypes.CDLL("libc.so.6", use_errno=True).prctl(1, signal.SIGTERM)   # PR_SET_PDEATHSIG
+    except Exception:
+        pass
 
 
 def _terminate(proc: subprocess.Popen) -> None:
