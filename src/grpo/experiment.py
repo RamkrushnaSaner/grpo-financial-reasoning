@@ -9,6 +9,8 @@ pipeline.
       metrics.jsonl     one record per training step
       train.json        training history and summary
       adapter.pt        trained LoRA weights
+      checkpoint.pt     while training: the state after the last saved step
+                        (checkpoint.prev.pt: the one before); deleted at the end
       eval_after.json   held-out evaluation of the trained policy (with records)
       comparison.json   paired before/after statistics
       probes.json       base-vs-trained answers to the probe questions

@@ -2,7 +2,7 @@
 
 **A small, verified, modular implementation of Group Relative Policy Optimization (the RL algorithm behind DeepSeekMath and DeepSeek-R1), applied to verifiable financial reasoning on Qwen2.5-0.5B-Instruct.**
 
-![python](https://img.shields.io/badge/python-3.10%2B-blue) ![pytorch](https://img.shields.io/badge/pytorch-2.1%2B-ee4c2c) ![license](https://img.shields.io/badge/license-MIT-green) ![tests](https://img.shields.io/badge/tests-220-brightgreen)
+![python](https://img.shields.io/badge/python-3.10%2B-blue) ![pytorch](https://img.shields.io/badge/pytorch-2.1%2B-ee4c2c) ![license](https://img.shields.io/badge/license-MIT-green) ![tests](https://img.shields.io/badge/tests-246-brightgreen)
 
 No TRL and no wrappers: rollouts, rewards, group-relative advantages, the clipped surrogate, the KL penalty to a reference policy and the update are written out and tested. Tasks, reward components, advantage estimators, losses and model loaders are registered by name and chosen in a YAML file, so a new experiment changes one block of config and at most one function. It trains on a free Colab T4 in about 16 minutes.
 
@@ -104,6 +104,7 @@ src/grpo/
   stats.py          pass@k, McNemar, paired bootstrap, Holm, window means
   validation.py     mathematical checks of the update
   diagnostics.py    phase 0 measurements on the real model and GPU (`grpo diagnose`)
+  notebook.py       resumable notebook stages: progress on Drive, rerun skips finished work
   cli.py            the `grpo` command
 tests/              CPU test suite (+ an optional Hugging Face integration test)
 docs/               ARCHITECTURE, METHOD, RESULTS, LESSONS, TECH_DEBT, LEARNING_NOTES
@@ -164,7 +165,7 @@ grpo diagnose CONFIG [--out FILE]               # model commit, sampling gap, st
 
 Each run writes `<output_dir>/<name>/` (the name defaults to the config file's stem): the resolved `config.yaml`, a `manifest.json` (settings fingerprints, library versions, git commit, command, hardware, the model commit and parameter dtypes actually loaded, time per stage, peak GPU memory), `run.log`, `metrics.jsonl` (one record per step: loss, gradient norm, KL, clip fraction, reward statistics, truncation, entropy, all-wrong groups, telemetry), `train.json`, `adapter.pt`, `eval_after.json` (with per-question records), `comparison.json`, `probes.json`, `report.md` and plots. Base-model evaluations are cached in `<output_dir>/_baselines/` and shared across runs with the same model, task and evaluation settings.
 
-Every stage is cached under a fingerprint of the settings that can change its output: re-running a config resumes, and changing a setting reruns exactly the stages it affects. Sampled generation on a GPU is not bitwise deterministic, so repeated runs are comparable rather than identical; greedy evaluation is deterministic.
+Every stage is cached under a fingerprint of the settings that can change its output: re-running a config resumes, and changing a setting reruns exactly the stages it affects. Inside a stage, training saves a checkpoint every `training.checkpoint_every` steps and evaluation saves its progress every `evaluation.save_every` questions, so a run killed by a Colab disconnect resumes where it stopped (on CPU the result is bit-for-bit that of an uninterrupted run). Sampled generation on a GPU is not bitwise deterministic, so repeated runs are comparable rather than identical; greedy evaluation is deterministic.
 
 **Comparing runs.** The headline metric is strict accuracy: correct *and* in the `Answer: <number>` format. Lenient accuracy (with the parser fallback) is reported next to it, because the fallback let Run 6 earn correctness while format compliance collapsed. `base.yaml` evaluates 200 held-out questions, none of which repeats a training question; 60 questions detect a real 10-point difference only 31–58% of the time, 200 questions 88–100%. The summary table gives each run's paired McNemar p-value against the base model and the same p adjusted for the number of runs in the table (Holm), since five runs at p < 0.05 each have about a 23% chance that one looks significant by luck. `--seeds 1 2 3` (`make noise-floor`) repeats a config under three training seeds and reports the mean and spread of the change; a difference between configs smaller than that spread is not evidence. The seeds share one base-model evaluation, because evaluation has its own seed (`evaluation.seed`).
 
@@ -236,14 +237,21 @@ The same pattern covers tasks (`grpo.data.TASKS`), reward components (`grpo.rewa
 | `[\d.]+` number pattern in the new parser | `test_malformed_number_does_not_crash` |
 | thousands separator ends the number ("1,234.50" read as 1) | `test_extract_answer` |
 | Unicode minus dropped ("−5.2" read as 5.2) | `test_extract_answer` |
+| resumed training draws other random numbers | `test_interrupted_training_resumes_bit_for_bit` |
+| resumed training duplicates the steps logged after the checkpoint | `test_interrupted_training_resumes_bit_for_bit` |
+| resumed evaluation draws other random numbers | `test_interrupted_evaluation_resumes_with_identical_records` |
+| the checkpoint cadence invalidates cached stages | `test_checkpoint_cadence_never_changes_a_fingerprint` |
+| the notebook reruns finished stages | `test_a_finished_stage_is_skipped_in_a_later_session` |
+| the notebook retries every failure | `test_failure_stops_with_the_log_tail_and_a_rerun_continues` |
+| a stage outlives the notebook kernel | `test_a_stage_dies_with_the_kernel` |
 
-35 of 35 mutations make the suite fail (`make mutation` reruns the check; `test_every_mutation_still_applies` fails fast if a refactor retires one). The golden test (`test_update_matches_the_original_implementation`) additionally catches every mutation of the update itself, on both AVX-512 and generic CPU kernels.
+42 of 42 mutations make the suite fail (`make mutation` reruns the check; `test_every_mutation_still_applies` fails fast if a refactor retires one). The golden test (`test_update_matches_the_original_implementation`) additionally catches every mutation of the update itself, on both AVX-512 and generic CPU kernels.
 
 ---
 
 ## Known gaps
 
-Before the next experiment: run the GPU path once after the refactor ([`notebooks/phase0_t4_diagnostics.ipynb`](notebooks/phase0_t4_diagnostics.ipynb): `make smoke`, `grpo diagnose`, `make reproduce`, about 2 hours on a T4) and pin `model.revision` to the commit it reports; measure the noise floor (`make noise-floor`); train `gated.yaml` with the same seeds. Method limitations that are deliberately unchanged (one question per update, std-normalised advantages, per-answer length normalisation) have extension points ready. Full list: [`docs/TECH_DEBT.md`](docs/TECH_DEBT.md). Lessons and falsified claims: [`docs/LESSONS.md`](docs/LESSONS.md).
+Before the next experiment: run the GPU path once after the refactor ([`notebooks/phase0_t4_diagnostics.ipynb`](notebooks/phase0_t4_diagnostics.ipynb): tests, `make smoke`, `grpo diagnose`, `make reproduce`, about 2 hours on a T4; after a disconnect, Run all continues where it stopped) and pin `model.revision` to the commit it reports; measure the noise floor (`make noise-floor`); train `gated.yaml` with the same seeds. Method limitations that are deliberately unchanged (one question per update, std-normalised advantages, per-answer length normalisation) have extension points ready. Full list: [`docs/TECH_DEBT.md`](docs/TECH_DEBT.md). Lessons and falsified claims: [`docs/LESSONS.md`](docs/LESSONS.md).
 
 ---
 

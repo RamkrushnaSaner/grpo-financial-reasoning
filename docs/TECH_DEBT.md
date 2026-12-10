@@ -111,6 +111,7 @@ numbers; its provenance note lists them.
 | No way to measure seed noise | `grpo sweep ... --seeds` and `make noise-floor`: mean, sd and range across seeds; seeds share one baseline via `evaluation.seed` |
 | The format bonus was paid for the tag alone ("The Answer: is 7 then 8"), from which the strict parser reads no answer | `task.strict_format`: the format reward and metric need an `Answer: <number>` the strict parser reads, so they agree with `correct_gated` and strict accuracy |
 | The parser read "Answer: 1,234.50" as 1, and an answer with a Unicode minus ("−5.2") or a minus before the dollar sign ("-$5.2") as positive | thousands separators, U+2212 and similar minus signs, and "-$" are read correctly; `task.legacy_parser` keeps Run 6's parser |
+| A Colab disconnect restarted the running stage from zero (a training run, a 200-question evaluation) | training checkpoints every `training.checkpoint_every` steps and evaluation progress every `evaluation.save_every` questions, resumed bit-for-bit on CPU; `grpo diagnose` resumes per section; `grpo.notebook.StageRunner` and the phase 0 notebook skip finished stages after a reconnect |
 | Fixed answer tolerances (±$0.10, ±0.5 points) credited wrong arithmetic: probe A4's 5.184 for 5.088, and 99% of projections computed with a growth rate one point off | `task.tolerance_mode: relative`: within 0.5% of the label, with a small floor near zero; all exact and two-decimal answers still pass (`tools/tolerance_study.py`) |
 
 ## Fixed in v2.0.0

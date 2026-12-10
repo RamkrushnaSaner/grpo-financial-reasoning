@@ -285,13 +285,23 @@ def _interrupt_evaluation(monkeypatch, policy, task, cfg, path, after_calls):
     monkeypatch.undo()
 
 
+class _ParityTask(FinancialTask):
+    """Counts an answer correct when its length is even, so the pass@k counts depend
+    on exactly which answers were sampled (the tiny model is never really right)."""
+
+    def is_correct(self, text, sample):
+        return len(text) % 2 == 0
+
+
 def test_interrupted_evaluation_resumes_with_identical_records(tmp_path, monkeypatch, cfg):
     """Killed during question 6 of 7 (progress saved after questions 2 and 4):
     the resumed evaluation restores the RNG and ends with exactly the records,
     including the sampled pass@k counts, of an uninterrupted one."""
     from grpo.testing import tiny_policy
-    c, task, policy = _resume_cfg(cfg), FinancialTask(version=1), make_trained(tiny_policy())
+    c, task, policy = _resume_cfg(cfg), _ParityTask(version=1), make_trained(tiny_policy())
+    c = c.with_overrides({"evaluation.k": 6})
     ref = evaluate(policy, task, c, log=lambda *a: None)
+    assert len({r["n_correct"] for r in ref["records"]}) > 1      # the samples matter
     path = tmp_path / "eval.partial.json"
     _interrupt_evaluation(monkeypatch, policy, task, c, path, after_calls=10)
     assert path.exists()
