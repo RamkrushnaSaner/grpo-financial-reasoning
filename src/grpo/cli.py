@@ -8,6 +8,7 @@
     grpo summarize RUN_DIR ...            the summary table for finished runs
     grpo ask     CONFIG --question ...    one question through the base and trained policy
     grpo diagnose CONFIG [--out FILE]     model commit, sampling gap, speed, decoding effect
+    grpo precision CONFIG [--out FILE]    4-bit vs bf16 vs fp16 vs fp32: speed, memory, soundness
 """
 from __future__ import annotations
 
@@ -72,7 +73,38 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-speed", action="store_true", help="skip the timing of GRPO steps")
     p.add_argument("--fresh", action="store_true",
                    help="discard the progress of an interrupted run and measure everything")
+
+    from .precision import CHOICES, PRECISIONS
+    p = sub.add_parser("precision", help="which weight precision to use on this GPU")
+    _add_config(p)
+    p.add_argument("--out", help="JSON report (default: <output_dir>/precision_<name>.json)")
+    p.add_argument("--precisions", nargs="+", default=list(PRECISIONS), choices=CHOICES,
+                   help="measured in this order; the first is the reference for the drift")
+    p.add_argument("--questions", type=int, default=3,
+                   help="training questions whose sampled answers every precision is scored on")
+    p.add_argument("--eval-questions", type=int, default=20,
+                   help="held-out questions answered greedily by every precision")
+    p.add_argument("--fresh", action="store_true",
+                   help="discard the progress of an interrupted run and measure everything")
     return ap
+
+
+def cmd_precision(args) -> None:
+    from .config import load_config
+    from .precision import format_precision_report, precision_study
+    from .utils import save_json_atomic
+
+    cfg = load_config(args.config, args.overrides)
+    out = Path(args.out) if args.out else \
+        Path(cfg.experiment.output_dir) / f"precision_{cfg.experiment.name}.json"
+    partial = out.with_name(out.name + ".partial")
+    if args.fresh:
+        partial.unlink(missing_ok=True)
+    report = precision_study(cfg, precisions=args.precisions, questions=args.questions,
+                             eval_questions=args.eval_questions, partial_path=partial)
+    save_json_atomic(report, out)
+    print(format_precision_report(report))
+    print(f"\nwrote {out}")
 
 
 def cmd_diagnose(args) -> None:
@@ -155,6 +187,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         cmd_ask(args)
     elif args.command == "diagnose":
         cmd_diagnose(args)
+    elif args.command == "precision":
+        cmd_precision(args)
     return 0
 
 

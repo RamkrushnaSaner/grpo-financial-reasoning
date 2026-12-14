@@ -130,6 +130,8 @@ def load_hf_lora(model_cfg) -> Policy:
 
     tokenizer = AutoTokenizer.from_pretrained(model_cfg.name, revision=model_cfg.revision)
     kwargs: dict = {"revision": model_cfg.revision}
+    if model_cfg.dtype != "auto":             # "auto": the call as before the setting existed
+        kwargs["dtype"] = getattr(torch, model_cfg.dtype)
     if model_cfg.load_in_4bit:
         from transformers import BitsAndBytesConfig
         kwargs["quantization_config"] = BitsAndBytesConfig(

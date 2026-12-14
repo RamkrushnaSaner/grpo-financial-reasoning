@@ -18,6 +18,9 @@ model:
   revision: null              # pin a Hugging Face commit hash for exact reproduction; null loads
                               # the latest (manifest.json records the commit actually loaded)
   load_in_4bit: true          # NF4 base weights (QLoRA); needs bitsandbytes and a GPU
+  dtype: auto                 # weights that are not 4-bit: auto (checkpoint's: bf16, which a
+                              # T4 has no native support for) | float32 | float16 | bfloat16;
+                              # `grpo precision` measures which is fastest and sound
   lora_r: 16
   lora_alpha: 32
   lora_dropout: 0.0           # > 0 breaks rho == 1 at mu = 1: old log-probs are scored
