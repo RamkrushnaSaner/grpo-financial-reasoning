@@ -63,7 +63,10 @@ settings.
   greedy answer on 1 of 20 questions. `run6.yaml` keeps 4-bit.
 - `grpo summarize --json FILE` writes the rows and the spread across seeds.
 - `notebooks/noise_floor_t4.ipynb` runs `base.yaml` under seeds 1, 2 and 3 on a T4
-  (one resumable stage per seed, about 1.5 hours) and reports the spread.
+  (one resumable stage per seed, about 1.5 hours) and reports the spread. It
+  refuses to start on code older than itself: an early run against `main`
+  before this change was merged trained the 4-bit model, then failed at the
+  spread stage on the missing `--json`.
 
 **Phase 0 results and the precision check**
 - Phase 0 ran on a Colab T4 (docs/RESULTS.md): Run 6 reproduced exactly on
