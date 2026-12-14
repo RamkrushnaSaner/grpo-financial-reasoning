@@ -184,3 +184,40 @@ def test_interrupted_run_resumes_and_matches_an_uninterrupted_one(tmp_path, monk
     ref = json.loads((tmp_path / "ref" / "cpu_smoke" / "comparison.json").read_text())
     got = json.loads((out / "cpu_smoke" / "comparison.json").read_text())
     assert got == ref
+
+
+# ---------------------------------------------------------------- model provenance
+def _fake_hf_cache(root, repo="Org/model", commit="a" * 40, main=True):
+    snap = root / f"models--{repo.replace('/', '--')}" / "snapshots" / commit
+    snap.mkdir(parents=True)
+    (snap / "config.json").write_text("{}")
+    if main:
+        refs = root / f"models--{repo.replace('/', '--')}" / "refs"
+        refs.mkdir()
+        (refs / "main").write_text(commit)
+    return commit
+
+
+def test_model_commit_is_read_from_the_hugging_face_cache(tmp_path):
+    """transformers 5 no longer sets config._commit_hash, so Phase 0 recorded
+    commit: null; the snapshot folder the weights came from names the commit."""
+    from grpo.experiment import model_commit
+    commit = _fake_hf_cache(tmp_path)
+    assert model_commit("Org/model", cache_dir=str(tmp_path)) == commit
+    assert model_commit("Org/model", revision=commit, cache_dir=str(tmp_path)) == commit
+    assert model_commit("Org/other", cache_dir=str(tmp_path)) is None
+    assert model_commit(str(tmp_path), cache_dir=str(tmp_path)) is None      # a local folder
+
+
+def test_dtypes_are_counted_by_size_not_by_tensor(tmp_path):
+    """Phase 0 labelled bf16 weights "float32" because 336 small fp32 LoRA tensors
+    outnumbered 290 large frozen ones."""
+    import torch
+
+    from grpo.experiment import frozen_dtype, weights_by_dtype
+    big = torch.nn.Linear(256, 256).to(torch.bfloat16).requires_grad_(False)
+    small = torch.nn.ModuleList(torch.nn.Linear(2, 2) for _ in range(5))
+    model = torch.nn.ModuleDict(dict(big=big, small=small))
+    w = weights_by_dtype(model)
+    assert w["frozen"] == {"bfloat16": 256 * 256 + 256} and w["trainable"] == {"float32": 30}
+    assert frozen_dtype(model) == "bfloat16"

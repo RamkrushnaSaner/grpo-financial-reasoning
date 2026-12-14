@@ -143,10 +143,12 @@ def load_hf_lora(model_cfg) -> Policy:
         r=model_cfg.lora_r, lora_alpha=model_cfg.lora_alpha, lora_dropout=model_cfg.lora_dropout,
         bias="none", task_type="CAUSAL_LM", target_modules=list(model_cfg.target_modules)))
     model.config.use_cache = False
+    policy = Policy(model, tokenizer)
+    policy.revision = model_cfg.revision        # for the manifest's model commit
     # Gradient checkpointing is deliberately OFF: its recompute pass conflicts
     # with adapter toggling ("CheckpointError: 404 tensors saved during forward
     # vs 57 during recomputation"). Compensated by scoring one sequence at a time.
-    return Policy(model, tokenizer)
+    return policy
 
 
 # The CPU stand-in model registers itself as the "tiny" loader.

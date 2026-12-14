@@ -40,7 +40,14 @@ import torch
 
 from .algorithm import build_prompt_ids, decoding_kwargs, generate_group, grpo_step, true_lengths
 from .config import fingerprint_of
-from .experiment import _free_gpu, _hardware, _model_info, _peak_memory_gb, _reset_peak_memory
+from .experiment import (
+    _free_gpu,
+    _hardware,
+    _model_info,
+    _peak_memory_gb,
+    _reset_peak_memory,
+    frozen_dtype,
+)
 from .model import load_policy
 from .rewards import build_reward
 from .utils import load_json, save_json_atomic, set_seed
@@ -209,14 +216,13 @@ def _group_sizes(cfg) -> List[int]:
 
 
 def _precision(cfg, policy=None) -> str:
-    """"4-bit" or the dtype the unquantised weights actually loaded in (which
-    depends on the library version: bfloat16, float16 or float32)."""
+    """"4-bit", or the dtype most frozen weights actually loaded in (which depends
+    on ``model.dtype`` and, for "auto", on the library version)."""
     if cfg.model.load_in_4bit and cfg.model.loader == "hf_lora":
         return "4-bit"
     if policy is None:
         return "unquantised"
-    dtypes = _model_info(policy)["param_dtypes"]
-    return f"unquantised {max(dtypes, key=dtypes.get)}"
+    return f"unquantised {frozen_dtype(policy.model)}"
 
 
 DIAGNOSE_KEYS = ("experiment.seed", "model", "task", "reward", "algorithm", "sampling",
