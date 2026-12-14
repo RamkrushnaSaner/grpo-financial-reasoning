@@ -133,12 +133,12 @@ def _generation_speed(policy, task, cfg) -> Dict[str, object]:
     kw = decoding_kwargs(cfg.sampling, sample=True)
     kw["min_new_tokens"] = kw["max_new_tokens"]
     times = []
-    for _ in range(2):                             # the first call warms up
+    for _ in range(3):                             # the first call warms up
         with _Timer() as t, torch.no_grad():
             policy.model.generate(pids, num_return_sequences=cfg.algorithm.group_size,
                                   pad_token_id=policy.tokenizer.pad_token_id, **kw)
         times.append(t.seconds)
-    return dict(sec_per_full_group=times[-1], tokens_per_group=kw["max_new_tokens"])
+    return dict(sec_per_full_group=float(np.mean(times[1:])), tokens_per_group=kw["max_new_tokens"])
 
 
 def _greedy(policy, task, cfg, n: int) -> Dict[str, object]:
