@@ -59,7 +59,7 @@ The four reward "arms" of the original project are combinations of these: `binar
 | KL to a frozen reference, k3 estimator | **GRPO** | as in DeepSeekMath |
 | length-normalised token loss | **GRPO** | the original form; has a known length bias |
 | sequence advantage on every token | **GRPO** | crude, unbiased |
-| 4-bit base + LoRA | simplification | restricted policy space, quantisation noise |
+| LoRA on a frozen base (float32 since 2.1; Run 6: 4-bit) | simplification | restricted policy space; with 4-bit, quantisation noise (on a T4 it also changed 19 of 20 greedy answers and was slower) |
 | reference by restoring pristine LoRA tensors | simplification | exact: LoRA B = 0 *is* the base model |
 | one question per step | simplification | noisier gradient than a batch of questions |
 | gradient checkpointing off | simplification | required by adapter toggling |

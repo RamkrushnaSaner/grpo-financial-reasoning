@@ -54,6 +54,20 @@ settings.
   so runs that differ only in their training seed share one base-model
   evaluation.
 
+**Full-precision model**
+- `base.yaml` loads the model in float32 without 4-bit quantisation
+  (`load_in_4bit: false`, `dtype: float32`), pinned to
+  `revision: 7ae557604adf67be50417f59c2c2f167def9a775`. On a T4 float32 was
+  the fastest option (11.3 s per full-length step against 13.0 float16, 15.6
+  bfloat16, 21.8 4-bit) and is the model exactly; 4-bit matched float32's
+  greedy answer on 1 of 20 questions. `run6.yaml` keeps 4-bit.
+- `grpo summarize --json FILE` writes the rows and the spread across seeds.
+- `notebooks/noise_floor_t4.ipynb` runs `base.yaml` under seeds 1, 2 and 3 on a T4
+  (one resumable stage per seed, about 1.5 hours) and reports the spread. It
+  refuses to start on code older than itself: an early run against `main`
+  before this change was merged trained the 4-bit model, then failed at the
+  spread stage on the missing `--json`.
+
 **Phase 0 results and the precision check**
 - Phase 0 ran on a Colab T4 (docs/RESULTS.md): Run 6 reproduced exactly on
   every deterministic number; strict accuracy was 10% before and after; Run

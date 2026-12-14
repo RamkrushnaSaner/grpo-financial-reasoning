@@ -51,6 +51,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("summarize", help="summary table of finished run directories")
     p.add_argument("run_dirs", nargs="+")
+    p.add_argument("--json", metavar="FILE",
+                   help="also write the rows and the spread across seeds as JSON")
 
     p = sub.add_parser("ask", help="one question through the base and the trained policy")
     _add_config(p)
@@ -181,8 +183,13 @@ def main(argv: Optional[List[str]] = None) -> int:
                      seeds=args.seeds)
         print("\n" + format_summary(rows))
     elif args.command == "summarize":
-        from .experiment import format_summary, summarize_runs
-        print(format_summary(summarize_runs([Path(d) for d in args.run_dirs])))
+        from .experiment import aggregate_seeds, format_summary, summarize_runs
+        rows = summarize_runs([Path(d) for d in args.run_dirs])
+        print(format_summary(rows))
+        if args.json:
+            from .utils import save_json_atomic
+            save_json_atomic(dict(runs=[{k: v for k, v in r.items() if k != "group"}
+                                        for r in rows], seeds=aggregate_seeds(rows)), args.json)
     elif args.command == "ask":
         cmd_ask(args)
     elif args.command == "diagnose":

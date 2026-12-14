@@ -15,6 +15,7 @@ Every number here comes from an executed run. Runs used **different evaluation s
 | 5 | adversarial runs | 60/run | 40 | 112 | partial-credit telemetry contaminated (see LESSONS) |
 | **6** | **master pipeline** | **60** | **60** | **160** | **`configs/run6.yaml`; the reported run** |
 | phase 0 | Run 6 reproduced with v2.1 code, plus diagnostics | 60 | 60 | 160 | Tesla T4, 2026-12-14; below |
+| precision | the base model stored four ways, same work | — | 20 | 160 | Tesla T4, 2026-12-14; below |
 
 ---
 
@@ -79,6 +80,21 @@ Everything deterministic matches, and so does the training: the greedy numbers a
 - **The strict rules do not reject correct answers in practice.** With plain greedy, strict and lenient accuracy were equal (8 of 30 on Run 6's questions; 2 of 10 on `base.yaml`'s).
 - **Speed and memory (4-bit, G = 6):** about 20 s per GRPO step and 7 GB peak; G = 12 peaks at 13.6 GB of the T4's 15 GB. Unquantised (bfloat16) steps looked faster, on two questions only; `grpo precision` measures it properly. Stage times: base evaluation 18.8 min, training 16.0 min, evaluation after 15.0 min, probes 8.9 min.
 - **Not recorded:** the model commit (`commit: null`; fixed in 2.1, read from the Hugging Face cache now).
+
+### Precision check (`grpo precision`, Tesla T4, 2026-12-14)
+
+`notebooks/precision_t4.ipynb`, code 6a9141c, model commit 7ae557604adf67be50417f59c2c2f167def9a775, `base.yaml` (dataset version 2, plain decoding). The base model stored four ways, each doing identical work: sampling 6 answers forced to 160 tokens, scoring and updating on the same 18 reference answers, and greedy answers to the same 20 test questions.
+
+| precision | s/group | s/update | s/question | load / peak GB | mean \|Δ log p\| vs float32 | max | same greedy answer | strict | format | NaN/inf |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **float32** | **9.2** | **2.0** | **2.5** | 1.9 / 7.1 | 0 | 0 | 20/20 | 55% | 100% | 0 |
+| float16 | 10.9 | 2.2 | 3.1 | 1.0 / 5.4 | 0.0016 | 0.05 | 17/20 | 60% | 100% | 0 |
+| bfloat16 | 12.6 | 3.0 | 3.7 | 1.0 / 6.1 | 0.013 | 0.23 | 16/20 | 60% | 100% | 0 |
+| 4-bit (Run 6) | 18.4 | 3.4 | 6.3 | 0.5 / 5.6 | 0.19 | 4.8 | **1/20** | **30%** | 90% | 0 |
+
+- **float32 is the fastest on a T4 and is the model exactly.** For a 0.5B model the work is too small to profit from half precision; the T4 has no native bfloat16; 4-bit layers dequantise on every call. `base.yaml` now uses float32, pinned to the commit above.
+- **4-bit changed the model.** Its greedy answer matched float32's on 1 of 20 questions, and it answered 6 of 20 correctly against 11 for float32 (n = 20; indicative). Run 6 trained and measured this 4-bit model; together with the repetition penalty above, its base model was a weakened one.
+- Memory is not a constraint: float32 peaks at 7.1 GB of 15.
 
 ### Question-level A/B (15 questions)
 

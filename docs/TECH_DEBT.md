@@ -6,15 +6,7 @@ marked **fixed** were resolved in v2.0.0 and are listed so the history is clear.
 
 ## A. Before the next GPU experiment
 
-**A1. The precision of the weights is not chosen yet.** Phase 0 (2026-12-14,
-docs/RESULTS.md) ran the GPU path and reproduced Run 6 exactly. It also showed
-that the 4-bit model keeps its embeddings, norms and output layer in bfloat16,
-which a T4 has no native support for, and that unquantised bfloat16 steps
-looked faster than 4-bit ones (on two questions). The choice changes results,
-so it must precede the seed runs. *Action:* run `notebooks/precision_t4.ipynb`
-(`grpo precision`, about 25 minutes), set `model.load_in_4bit` and
-`model.dtype` in `configs/base.yaml` accordingly, and pin `model.revision` to
-the commit it reports.
+(A1, first the untested GPU path and then the choice of weight precision, is fixed: see the table at the end.)
 
 **A2. The noise floor has not been measured.** `base.yaml` now evaluates 200
 deduplicated questions (fixed in 2.1, below), but no config has been run under
@@ -110,6 +102,7 @@ numbers; its provenance note lists them.
 | No way to measure seed noise | `grpo sweep ... --seeds` and `make noise-floor`: mean, sd and range across seeds; seeds share one baseline via `evaluation.seed` |
 | The format bonus was paid for the tag alone ("The Answer: is 7 then 8"), from which the strict parser reads no answer | `task.strict_format`: the format reward and metric need an `Answer: <number>` the strict parser reads, so they agree with `correct_gated` and strict accuracy |
 | The parser read "Answer: 1,234.50" as 1, and an answer with a Unicode minus ("−5.2") or a minus before the dollar sign ("-$5.2") as positive | thousands separators, U+2212 and similar minus signs, and "-$" are read correctly; `task.legacy_parser` keeps Run 6's parser |
+| The weight precision was not chosen; the 4-bit model kept bfloat16 parts a T4 cannot run natively | `grpo precision` on a T4: float32 was the fastest and exact, 4-bit the slowest and matched float32's greedy answer on 1 of 20 questions; `base.yaml` uses float32, pinned to commit 7ae5576 |
 | The GPU path had not run since the refactor (A1 before 2.1) | Phase 0 on a T4 reproduced Run 6: every greedy number identical; pass@6 after training differs only because the original evaluation was not reseeded |
 | The model commit was not recorded (`config._commit_hash` is unset in transformers 5) | read from the Hugging Face cache folder the weights came from |
 | A Colab disconnect restarted the running stage from zero (a training run, a 200-question evaluation) | training checkpoints every `training.checkpoint_every` steps and evaluation progress every `evaluation.save_every` questions, resumed bit-for-bit on CPU; `grpo diagnose` resumes per section; `grpo.notebook.StageRunner` and the phase 0 notebook skip finished stages after a reconnect |
