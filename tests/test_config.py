@@ -25,6 +25,8 @@ RUN6_DIFFERENCES = {("task", "version"): (2, 1),
                     ("model", "lora_dropout"): (0.0, 0.05),
                     ("sampling", "top_p"): (1.0, 0.95),
                     ("sampling", "inherit_model_defaults"): (False, True),
+                    ("model", "load_in_4bit"): (False, True),
+                    ("model", "dtype"): ("float32", "auto"),
                     ("task", "size"): (650, 500),
                     ("task", "dedup_eval"): (True, False),
                     ("task", "tolerance_mode"): ("relative", "absolute"),
@@ -169,7 +171,7 @@ def test_model_dtype_is_validated_and_auto_keeps_old_fingerprints():
     """model.dtype was added after results were cached: at "auto" (the behaviour
     from before) it is left out of fingerprints, so those caches stay valid."""
     from grpo.config import fingerprint_of
-    base = load_config("configs/base.yaml")
+    base = load_config("configs/run6.yaml")         # the one config still at "auto"
     assert base.model.dtype == "auto"
     d = base.to_dict()
     d["model"].pop("dtype")

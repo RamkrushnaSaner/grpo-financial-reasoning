@@ -2,8 +2,9 @@
 #
 # It is the Run 6 method (same model, reward, GRPO settings and schedule) with the
 # corrections made since: dataset version 2, on-policy sampling, evaluation with its
-# own decoding, and LoRA dropout 0. To reproduce the reported run, use
-# configs/run6.yaml. Other configs extend this file and list only what differs.
+# own decoding, LoRA dropout 0, stricter answer checking, 200 deduplicated test
+# questions, and the full-precision model instead of the 4-bit one. To reproduce the
+# reported run, use configs/run6.yaml. Other configs extend this file and list only what differs.
 #
 # Run directory: <experiment.output_dir>/<experiment.name>/ ; the name defaults
 # to the config file's stem.
@@ -15,12 +16,16 @@ experiment:
 model:
   loader: hf_lora             # hf_lora (Hugging Face + peft) | tiny (CPU stand-in, tests only)
   name: Qwen/Qwen2.5-0.5B-Instruct
-  revision: null              # pin a Hugging Face commit hash for exact reproduction; null loads
-                              # the latest (manifest.json records the commit actually loaded)
-  load_in_4bit: true          # NF4 base weights (QLoRA); needs bitsandbytes and a GPU
-  dtype: auto                 # weights that are not 4-bit: auto (checkpoint's: bf16, which a
-                              # T4 has no native support for) | float32 | float16 | bfloat16;
-                              # `grpo precision` measures which is fastest and sound
+  revision: 7ae557604adf67be50417f59c2c2f167def9a775   # the commit phase 0 and the precision
+                              # check loaded (2026-12-14); null loads whatever is latest
+  load_in_4bit: false         # NF4 base weights (QLoRA); needs bitsandbytes and a GPU. On a T4
+                              # 4-bit was the slowest option and changed the model: the same
+                              # greedy answer as float32 on 1 of 20 questions, strict accuracy
+                              # 30% vs 55% (`grpo precision`, docs/RESULTS.md)
+  dtype: float32              # weights that are not 4-bit: auto (the checkpoint's bfloat16, which
+                              # a T4 has no native support for) | float32 | float16 | bfloat16.
+                              # float32 was the fastest on the T4 (11.3 s per full-length step;
+                              # float16 13.0, bfloat16 15.6, 4-bit 21.8) and is the model exactly
   lora_r: 16
   lora_alpha: 32
   lora_dropout: 0.0           # > 0 breaks rho == 1 at mu = 1: old log-probs are scored

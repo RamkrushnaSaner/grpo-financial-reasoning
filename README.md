@@ -2,7 +2,7 @@
 
 **A small, verified, modular implementation of Group Relative Policy Optimization (the RL algorithm behind DeepSeekMath and DeepSeek-R1), applied to verifiable financial reasoning on Qwen2.5-0.5B-Instruct.**
 
-![python](https://img.shields.io/badge/python-3.10%2B-blue) ![pytorch](https://img.shields.io/badge/pytorch-2.1%2B-ee4c2c) ![license](https://img.shields.io/badge/license-MIT-green) ![tests](https://img.shields.io/badge/tests-255-brightgreen)
+![python](https://img.shields.io/badge/python-3.10%2B-blue) ![pytorch](https://img.shields.io/badge/pytorch-2.1%2B-ee4c2c) ![license](https://img.shields.io/badge/license-MIT-green) ![tests](https://img.shields.io/badge/tests-256-brightgreen)
 
 No TRL and no wrappers: rollouts, rewards, group-relative advantages, the clipped surrogate, the KL penalty to a reference policy and the update are written out and tested. Tasks, reward components, advantage estimators, losses and model loaders are registered by name and chosen in a YAML file, so a new experiment changes one block of config and at most one function. It trains on a free Colab T4 in about 16 minutes.
 
@@ -21,6 +21,8 @@ One reported run (Run 6, `configs/run6.yaml`): 60 GRPO steps, one seed, 60 held-
 | pass@1 / pass@6 (sampled) | 15.8% / 48.3% | 24.4% / 58.3% | +8.6 / +10.0 pp | weak |
 
 Run 6 did not save per-question results, so the p-values are given as the range over every pairing consistent with the totals; the pipeline now saves them.
+
+**Re-examined on a T4 (phase 0, 2026-12-14).** The rebuilt pipeline reproduces every number above except sampled pass@6 (the original evaluation was not reseeded). It also measures what Run 6 could not: **strict accuracy** (the right number *and* the `Answer:` line) was **10.0% before and 10.0% after** (McNemar p = 1), so the gain is entirely in lenient scoring. And the base model was handicapped twice: by the inherited repetition penalty (strict accuracy 10% with it, 27% without, on 30 questions) and by 4-bit weights (6 of 20 correct against 11 of 20 in float32). New experiments use the corrected settings; details in [`docs/RESULTS.md`](docs/RESULTS.md).
 
 **What this shows.** On the four training templates the model's default answer is right much more often, mostly by choosing better formulas (e.g. one year of growth instead of ten). It also learned to drop the required `Answer:` tag: the parser's fallback ("last number in the text") let it earn the correctness reward without the format, so correctness starved format. The fix (`correct_gated`, `configs/gated.yaml`) has **not yet been validated** by a training run.
 
@@ -109,7 +111,7 @@ src/grpo/
   cli.py            the `grpo` command
 tests/              CPU test suite (+ an optional Hugging Face integration test)
 docs/               ARCHITECTURE, METHOD, RESULTS, LESSONS, TECH_DEBT, LEARNING_NOTES
-notebooks/          quickstart_colab.ipynb; phase0_t4_diagnostics.ipynb; precision_t4.ipynb; archive/grpo_master.ipynb (produced Run 6)
+notebooks/          quickstart_colab.ipynb; phase0_t4_diagnostics.ipynb; precision_t4.ipynb; noise_floor_t4.ipynb; archive/ (Run 6)
 ```
 
 ### What each module does
@@ -118,7 +120,7 @@ notebooks/          quickstart_colab.ipynb; phase0_t4_diagnostics.ipynb; precisi
 - **`data`**: a `Task` owns its questions, chat prompt, answer parser (`parse`, with a `strict` mode), verifier (`verify`), format check and probe questions. `FinancialTask` generates four templates (growth, margin, sum of quarters, projection); `task.version: 1` is the generator behind Run 6, `version: 2` asks the same questions with labels computed from the numbers shown.
 - **`rewards`**: components are factories `(task, **params) -> fn(text, sample)`: `correct_binary`, `correct_graded` (partial credit λ·exp(−rel_err/κ)), `correct_gated` (credit only with the `Answer:` contract) and `format`. `CompositeReward` sums them with weights, isolates failures (a crashing or NaN component scores 0 and is counted) and reports per-component variance.
 - **`algorithm`**: `group_std` advantages, the `grpo` loss with the k3 KL estimator, batched group sampling, stop-token-aware lengths, the completion mask, per-token log-probs for the current and reference policies, and `grpo_step`. It never looks inside a sample.
-- **`model`**: `Policy` owns every adapter transition (`snapshot`, `restore`, `reset`, re-enterable `use_base`); the reference policy is the pristine adapter (LoRA B = 0 *is* the base model). Loaders: `hf_lora` (Hugging Face + peft, 4-bit by default) and `tiny`.
+- **`model`**: `Policy` owns every adapter transition (`snapshot`, `restore`, `reset`, re-enterable `use_base`); the reference policy is the pristine adapter (LoRA B = 0 *is* the base model). Loaders: `hf_lora` (Hugging Face + peft; `base.yaml` loads the full-precision float32 model, `run6.yaml` the 4-bit one) and `tiny`.
 - **`training`**: one GRPO step per scheduled question; arm-independent telemetry (exact correctness from the task, partial credit at a fixed λ, truncated answers, answer-token entropy, groups with no correct answer); NaN/inf updates skipped and counted; `metrics.jsonl` streamed per step; the adapter is reused only if the training fingerprint matches.
 - **`evaluation`**: greedy held-out accuracy (strict, the headline metric, and lenient), format and pass@k with one record per question; the base-vs-trained probe; paired McNemar / bootstrap comparison; plots and `report.md`.
 - **`experiment`**: the end-to-end pipeline (validate → baseline → train → reference check → evaluate → compare → probe → report), run directories with manifests, shared baseline cache, sweeps over configs and seeds, and summaries.
@@ -258,7 +260,7 @@ The same pattern covers tasks (`grpo.data.TASKS`), reward components (`grpo.rewa
 
 ## Known gaps
 
-Phase 0 has run on a T4 and reproduced Run 6 exactly (docs/RESULTS.md). Before the next experiment: choose the weight precision with [`notebooks/precision_t4.ipynb`](notebooks/precision_t4.ipynb) (about 25 minutes) and pin `model.revision` to the commit it reports; measure the noise floor (`make noise-floor`); train `gated.yaml` with the same seeds. Method limitations that are deliberately unchanged (one question per update, std-normalised advantages, per-answer length normalisation) have extension points ready. Full list: [`docs/TECH_DEBT.md`](docs/TECH_DEBT.md). Lessons and falsified claims: [`docs/LESSONS.md`](docs/LESSONS.md).
+Phase 0 has run on a T4 and reproduced Run 6 exactly, and the precision check chose float32 (docs/RESULTS.md). Next: the noise floor ([`notebooks/noise_floor_t4.ipynb`](notebooks/noise_floor_t4.ipynb), about 1.5 hours on a T4, or `make noise-floor`), then `gated.yaml` with the same seeds. Method limitations that are deliberately unchanged (one question per update, std-normalised advantages, per-answer length normalisation) have extension points ready. Full list: [`docs/TECH_DEBT.md`](docs/TECH_DEBT.md). Lessons and falsified claims: [`docs/LESSONS.md`](docs/LESSONS.md).
 
 ---
 

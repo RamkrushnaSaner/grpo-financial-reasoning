@@ -136,6 +136,11 @@ def test_summary_holm_adjusts_across_runs_and_groups_seeds(tmp_path):
     assert g["change"]["mean"] == pytest.approx(0.08) and g["change"]["sd"] > 0
     assert "noise floor" in format_summary(rows)
     assert "--seeds" in format_summary(summarize_runs(runs[1:]))   # one seed each: a hint
+    out = tmp_path / "summary.json"
+    main(["summarize", *map(str, runs), "--json", str(out)])
+    saved = json.loads(out.read_text())
+    assert [r["run"] for r in saved["runs"]] == ["base_s1", "base_s2", "fast"]
+    assert saved["seeds"][0]["config"] == "base" and saved["seeds"][0]["seeds"] == [1, 2]
 
 
 def test_parser_lists_the_documented_commands():

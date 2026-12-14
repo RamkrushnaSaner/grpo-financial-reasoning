@@ -9,10 +9,13 @@
 #   - absolute answer tolerances (+/-$0.10 credited 5.184 for 5.088)
 #   - the format bonus for the tag "Answer:" alone, with or without a number
 #   - a number parser that read "1,234.50" as 1 and dropped a Unicode minus
+#   - 4-bit weights, with the rest in the checkpoint's bfloat16
 # Same method as base.yaml otherwise.
 extends: base.yaml
 
 model:
+  load_in_4bit: true          # Run 6's QLoRA model (the revision is the same commit phase 0
+  dtype: auto                 # reproduced it with)
   lora_dropout: 0.05
 
 task:
