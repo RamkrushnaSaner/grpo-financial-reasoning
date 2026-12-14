@@ -201,6 +201,7 @@ def _fake_hf_cache(root, repo="Org/model", commit="a" * 40, main=True):
 def test_model_commit_is_read_from_the_hugging_face_cache(tmp_path):
     """transformers 5 no longer sets config._commit_hash, so Phase 0 recorded
     commit: null; the snapshot folder the weights came from names the commit."""
+    pytest.importorskip("huggingface_hub")     # installed with transformers, not in the CPU job
     from grpo.experiment import model_commit
     commit = _fake_hf_cache(tmp_path)
     assert model_commit("Org/model", cache_dir=str(tmp_path)) == commit
