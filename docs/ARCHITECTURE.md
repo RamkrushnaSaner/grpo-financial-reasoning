@@ -40,6 +40,7 @@ src/grpo/
   experiment.py        run directories, manifests, cached stages, pipeline, sweep (configs x seeds)
   diagnostics.py       phase 0: environment, model commit, sampling gap, step speed
   notebook.py          resumable notebook stages (state on Drive, logs, retries, validation)
+  precision.py         weight precision study: speed, memory, NaN/inf, drift from float32
   cli.py               the `grpo` command
 ```
 

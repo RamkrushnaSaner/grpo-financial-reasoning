@@ -178,3 +178,51 @@ def test_diagnose_reports_the_inherited_repetition_penalty(tiny_qwen, tmp_path):
     assert {"config", "plain greedy"} <= set(eff)
     plain = evaluation_decoding_effect(policy, build_task(cfg.task), _cfg(tmp_path, name), n=2)
     assert "plain greedy" not in plain and plain["effective_repetition_penalty"] == 1.0
+
+
+# ---------------------------------------------------------------- grpo precision
+def test_model_dtype_reaches_the_frozen_weights(tiny_qwen, tmp_path):
+    """The adapter stays float32 whatever the frozen weights are (peft upcasts it),
+    so the optimizer never steps in half precision."""
+    from grpo.experiment import weights_by_dtype
+    name, _, _ = tiny_qwen
+    for dtype in ("float16", "bfloat16", "float32"):
+        policy = load_policy(_cfg(tmp_path, name).with_overrides({"model.dtype": dtype}).model)
+        w = weights_by_dtype(policy.model)
+        assert set(w["frozen"]) == {dtype} and set(w["trainable"]) == {"float32"}
+
+
+def test_precision_study_measures_and_resumes(tiny_qwen, tmp_path, monkeypatch):
+    import grpo.precision as pr
+    name, _, _ = tiny_qwen
+    cfg = _cfg(tmp_path, name)
+    partial = tmp_path / "p.json.partial"
+
+    class Disconnect(Exception):
+        pass
+    real, calls = pr._update_speed, {"n": 0}
+
+    def dies_second_time(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise Disconnect
+        return real(*args, **kwargs)
+    monkeypatch.setattr(pr, "_update_speed", dies_second_time)
+    with pytest.raises(Disconnect):
+        pr.precision_study(cfg, precisions=["float32", "bfloat16", "4bit"], questions=2,
+                           eval_questions=3, log=lambda *a: None, partial_path=partial)
+    monkeypatch.undo()
+    loads = []
+    real_load = pr.load_policy
+    monkeypatch.setattr(pr, "load_policy", lambda m: loads.append(m.dtype) or real_load(m))
+    r = pr.precision_study(cfg, precisions=["float32", "bfloat16", "4bit"], questions=2,
+                           eval_questions=3, log=lambda *a: None, partial_path=partial)
+    assert loads == ["bfloat16"]                                  # float32 was not redone
+    f32, bf16 = r["precisions"]["float32"], r["precisions"]["bfloat16"]
+    assert f32["logprob_drift_mean"] == 0 and f32["same_greedy_answers"] == 1.0
+    assert bf16["logprob_drift_mean"] > 0 and bf16["weights"]["frozen"] == {
+        "bfloat16": sum(bf16["weights"]["frozen"].values())}
+    assert r["precisions"]["4bit"] == {"skipped": "4-bit weights need a GPU"}
+    assert r["recommended"]["precision"] in ("float32", "bfloat16")
+    assert "reference" not in r and not partial.exists()
+    assert "Recommended:" in pr.format_precision_report(r)

@@ -14,6 +14,7 @@ Every number here comes from an executed run. Runs used **different evaluation s
 | 4 | reward ablation, 3 arms | 60/arm | 60 | 112 | arm-vs-arm valid |
 | 5 | adversarial runs | 60/run | 40 | 112 | partial-credit telemetry contaminated (see LESSONS) |
 | **6** | **master pipeline** | **60** | **60** | **160** | **`configs/run6.yaml`; the reported run** |
+| phase 0 | Run 6 reproduced with v2.1 code, plus diagnostics | 60 | 60 | 160 | Tesla T4, 2026-12-14; below |
 
 ---
 
@@ -54,6 +55,30 @@ Produced by `notebooks/archive/grpo_master.ipynb`; reproduced by `configs/run6.y
 **5. The mode is far better than the samples.** Greedy 43.3% vs sampled pass@1 24.4%. Reported accuracy depends heavily on decoding; always quote both.
 
 **6. The ρ ≡ 1 identity was violated.** Clip fraction 0.0038 where the mathematics predicts exactly 0 at μ=1. Cause: `logp_old` is scored in eval mode and `logp_new` in train mode, so LoRA dropout (0.05) makes them differ. Reproduced on CPU (`test_lora_dropout_breaks_the_ratio_identity`); `configs/gated.yaml` sets dropout to 0.
+
+### Reproduced with the v2.1 code (phase 0, Tesla T4, 2026-12-14)
+
+`notebooks/phase0_t4_diagnostics.ipynb`, code 147e15e, torch 2.14.1, transformers 5.24.1, peft 0.22.0, bitsandbytes 0.51.0.
+
+| metric | reported | reproduced |
+|---|---|---|
+| accuracy (lenient), before → after | 16.7% → 43.3% | 16.7% → 43.3% |
+| format compliance | 61.7% → 20.0% | 61.7% → 20.0% |
+| pass@1 (sampled) | 15.8% → 24.4% | 15.8% → 24.4% |
+| pass@6 (sampled) | 48.3% → 58.3% | 48.3% → **68.3%** |
+| mean length | 57 → 47 tok | 57 → 47 tok |
+| strict accuracy (not reported then) | | **10.0% → 10.0%** (3 better, 3 worse, McNemar p = 1) |
+
+Everything deterministic matches, and so does the training: the greedy numbers after training are identical. The one difference, pass@6 after training, is sampled: the original notebook did not reseed before the AFTER evaluation (LESSONS row 18), so its six samples per question were other draws. The base pass@6, sampled right after seeding in both, matches.
+
+**What the reproduction adds**
+
+- **Strict accuracy did not move.** The +26.7 pp is entirely lenient: answers credited by the parser fallback while the `Answer:` line disappeared. Interpretation 1 above holds for lenient accuracy only.
+- **Run 6's evaluation decoding handicapped the base model.** On the first 30 of these test questions, the base model scores strict 10.0% / lenient 20.0% / format 56.7% with Run 6's decoding (inherited repetition penalty 1.1) and **26.7% / 26.7% / 93.3% with plain greedy**. The penalty lowers the score of every token already in the context, and the one-shot example in the prompt contains `Answer: 25`, as the question contains the numbers to compute with.
+- **Run 6's rollouts were measurably off-policy.** Per answer token, the filters removed 3.6% of the policy's probability on average and more than 10% on one token in ten (total variation 0.108, KL(q‖π) 0.111 nats per token). With `base.yaml`'s sampling all three are 0.0.
+- **The strict rules do not reject correct answers in practice.** With plain greedy, strict and lenient accuracy were equal (8 of 30 on Run 6's questions; 2 of 10 on `base.yaml`'s).
+- **Speed and memory (4-bit, G = 6):** about 20 s per GRPO step and 7 GB peak; G = 12 peaks at 13.6 GB of the T4's 15 GB. Unquantised (bfloat16) steps looked faster, on two questions only; `grpo precision` measures it properly. Stage times: base evaluation 18.8 min, training 16.0 min, evaluation after 15.0 min, probes 8.9 min.
+- **Not recorded:** the model commit (`commit: null`; fixed in 2.1, read from the Hugging Face cache now).
 
 ### Question-level A/B (15 questions)
 

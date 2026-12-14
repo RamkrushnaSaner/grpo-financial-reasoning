@@ -2,7 +2,7 @@
 
 **A small, verified, modular implementation of Group Relative Policy Optimization (the RL algorithm behind DeepSeekMath and DeepSeek-R1), applied to verifiable financial reasoning on Qwen2.5-0.5B-Instruct.**
 
-![python](https://img.shields.io/badge/python-3.10%2B-blue) ![pytorch](https://img.shields.io/badge/pytorch-2.1%2B-ee4c2c) ![license](https://img.shields.io/badge/license-MIT-green) ![tests](https://img.shields.io/badge/tests-246-brightgreen)
+![python](https://img.shields.io/badge/python-3.10%2B-blue) ![pytorch](https://img.shields.io/badge/pytorch-2.1%2B-ee4c2c) ![license](https://img.shields.io/badge/license-MIT-green) ![tests](https://img.shields.io/badge/tests-255-brightgreen)
 
 No TRL and no wrappers: rollouts, rewards, group-relative advantages, the clipped surrogate, the KL penalty to a reference policy and the update are written out and tested. Tasks, reward components, advantage estimators, losses and model loaders are registered by name and chosen in a YAML file, so a new experiment changes one block of config and at most one function. It trains on a free Colab T4 in about 16 minutes.
 
@@ -105,10 +105,11 @@ src/grpo/
   validation.py     mathematical checks of the update
   diagnostics.py    phase 0 measurements on the real model and GPU (`grpo diagnose`)
   notebook.py       resumable notebook stages: progress on Drive, rerun skips finished work
+  precision.py      4-bit vs bfloat16 vs float16 vs float32 on this GPU (`grpo precision`)
   cli.py            the `grpo` command
 tests/              CPU test suite (+ an optional Hugging Face integration test)
 docs/               ARCHITECTURE, METHOD, RESULTS, LESSONS, TECH_DEBT, LEARNING_NOTES
-notebooks/          quickstart_colab.ipynb; phase0_t4_diagnostics.ipynb; archive/grpo_master.ipynb (produced Run 6)
+notebooks/          quickstart_colab.ipynb; phase0_t4_diagnostics.ipynb; precision_t4.ipynb; archive/grpo_master.ipynb (produced Run 6)
 ```
 
 ### What each module does
@@ -161,6 +162,7 @@ grpo sweep CONFIG CONFIG ... [--set k=v ...]    # several runs, then a summary t
 grpo sweep CONFIG ... --seeds 1 2 3             # each config once per seed: the noise floor
 grpo summarize RUN_DIR RUN_DIR ...              # summary table of finished runs
 grpo diagnose CONFIG [--out FILE]               # model commit, sampling gap, step speed
+grpo precision CONFIG [--out FILE]              # which weight precision to use on this GPU
 ```
 
 Each run writes `<output_dir>/<name>/` (the name defaults to the config file's stem): the resolved `config.yaml`, a `manifest.json` (settings fingerprints, library versions, git commit, command, hardware, the model commit and parameter dtypes actually loaded, time per stage, peak GPU memory), `run.log`, `metrics.jsonl` (one record per step: loss, gradient norm, KL, clip fraction, reward statistics, truncation, entropy, all-wrong groups, telemetry), `train.json`, `adapter.pt`, `eval_after.json` (with per-question records), `comparison.json`, `probes.json`, `report.md` and plots. Base-model evaluations are cached in `<output_dir>/_baselines/` and shared across runs with the same model, task and evaluation settings.
@@ -244,14 +246,19 @@ The same pattern covers tasks (`grpo.data.TASKS`), reward components (`grpo.rewa
 | the notebook reruns finished stages | `test_a_finished_stage_is_skipped_in_a_later_session` |
 | the notebook retries every failure | `test_failure_stops_with_the_log_tail_and_a_rerun_continues` |
 | a stage outlives the notebook kernel | `test_a_stage_dies_with_the_kernel` |
+| the precision study compares a precision with itself | `test_precision_study_measures_and_resumes` |
+| the precision recommendation ignores NaN/inf | `test_recommendation_is_the_fastest_sound_precision` |
+| `model.dtype` ignored by the loader | `test_model_dtype_reaches_the_frozen_weights` |
+| the model commit read from the config only (null in transformers 5) | `test_model_commit_is_read_from_the_hugging_face_cache` |
+| dtypes counted by tensor, not by size | `test_dtypes_are_counted_by_size_not_by_tensor` |
 
-42 of 42 mutations make the suite fail (`make mutation` reruns the check; `test_every_mutation_still_applies` fails fast if a refactor retires one). The golden test (`test_update_matches_the_original_implementation`) additionally catches every mutation of the update itself, on both AVX-512 and generic CPU kernels.
+47 of 47 mutations make the suite fail (`make mutation` reruns the check; `test_every_mutation_still_applies` fails fast if a refactor retires one). The golden test (`test_update_matches_the_original_implementation`) additionally catches every mutation of the update itself, on both AVX-512 and generic CPU kernels.
 
 ---
 
 ## Known gaps
 
-Before the next experiment: run the GPU path once after the refactor ([`notebooks/phase0_t4_diagnostics.ipynb`](notebooks/phase0_t4_diagnostics.ipynb): tests, `make smoke`, `grpo diagnose`, `make reproduce`, about 2 hours on a T4; after a disconnect, Run all continues where it stopped) and pin `model.revision` to the commit it reports; measure the noise floor (`make noise-floor`); train `gated.yaml` with the same seeds. Method limitations that are deliberately unchanged (one question per update, std-normalised advantages, per-answer length normalisation) have extension points ready. Full list: [`docs/TECH_DEBT.md`](docs/TECH_DEBT.md). Lessons and falsified claims: [`docs/LESSONS.md`](docs/LESSONS.md).
+Phase 0 has run on a T4 and reproduced Run 6 exactly (docs/RESULTS.md). Before the next experiment: choose the weight precision with [`notebooks/precision_t4.ipynb`](notebooks/precision_t4.ipynb) (about 25 minutes) and pin `model.revision` to the commit it reports; measure the noise floor (`make noise-floor`); train `gated.yaml` with the same seeds. Method limitations that are deliberately unchanged (one question per update, std-normalised advantages, per-answer length normalisation) have extension points ready. Full list: [`docs/TECH_DEBT.md`](docs/TECH_DEBT.md). Lessons and falsified claims: [`docs/LESSONS.md`](docs/LESSONS.md).
 
 ---
 

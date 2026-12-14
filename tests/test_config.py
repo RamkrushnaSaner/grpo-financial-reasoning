@@ -163,3 +163,21 @@ def test_default_decoding_is_on_policy_for_training_and_evaluation():
 def test_decoding_errors_name_where_the_setting_is(data, where):
     with pytest.raises(ConfigError, match=where.replace(".", r"\.")):
         from_dict(data)
+
+
+def test_model_dtype_is_validated_and_auto_keeps_old_fingerprints():
+    """model.dtype was added after results were cached: at "auto" (the behaviour
+    from before) it is left out of fingerprints, so those caches stay valid."""
+    from grpo.config import fingerprint_of
+    base = load_config("configs/base.yaml")
+    assert base.model.dtype == "auto"
+    d = base.to_dict()
+    d["model"].pop("dtype")
+    import hashlib
+    import json
+    old = hashlib.sha256(json.dumps({"model": d["model"]}, sort_keys=True,
+                                    default=str).encode()).hexdigest()[:12]
+    assert fingerprint_of(base, ("model",)) == old
+    assert fingerprint_of(base.with_overrides({"model.dtype": "float32"}), ("model",)) != old
+    with pytest.raises(ConfigError, match="model.dtype"):
+        base.with_overrides({"model.dtype": "float8"})

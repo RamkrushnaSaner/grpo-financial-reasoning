@@ -124,13 +124,58 @@ def _hardware() -> Dict[str, object]:
     return out
 
 
+def model_commit(name: str, revision: Optional[str] = None,
+                 cache_dir: Optional[str] = None) -> Optional[str]:
+    """The Hugging Face commit the weights of ``name`` were loaded from.
+
+    Read from the local Hugging Face cache, where every download lives in
+    ``snapshots/<commit>/``: ``config._commit_hash`` is no longer set by
+    transformers 5 (Phase 0 recorded ``commit: null``). None for a local
+    directory or when nothing is cached."""
+    import os
+    if not name or os.path.isdir(name):
+        return None
+    try:
+        from huggingface_hub import try_to_load_from_cache
+        path = try_to_load_from_cache(name, "config.json", cache_dir=cache_dir,
+                                      revision=revision or "main")
+    except Exception:
+        return None
+    if isinstance(path, str):
+        commit = Path(path).parent.name
+        if len(commit) == 40 and all(c in "0123456789abcdef" for c in commit):
+            return commit
+    return None
+
+
+def weights_by_dtype(model) -> Dict[str, Dict[str, int]]:
+    """Parameters per dtype, counted in elements (not tensors), frozen and trainable
+    apart: 336 small fp32 LoRA tensors must not outvote 290 large frozen ones."""
+    out: Dict[str, Dict[str, int]] = {"frozen": {}, "trainable": {}}
+    for p in model.parameters():
+        part = out["trainable" if p.requires_grad else "frozen"]
+        key = str(p.dtype).replace("torch.", "")
+        part[key] = part.get(key, 0) + p.numel()
+    return out
+
+
+def frozen_dtype(model) -> str:
+    """The dtype holding most frozen parameters ("uint8" for 4-bit layers)."""
+    frozen = weights_by_dtype(model)["frozen"] or weights_by_dtype(model)["trainable"]
+    return max(frozen, key=frozen.get)
+
+
 def _model_info(policy) -> Dict[str, object]:
     """The weights actually loaded: Hugging Face commit and parameter dtypes (4-bit
     layers show as uint8). An unpinned model name can resolve to new weights later."""
     from collections import Counter
     params = list(policy.model.parameters())
+    config = getattr(policy.model, "config", None)
     out: Dict[str, object] = dict(
-        commit=getattr(getattr(policy.model, "config", None), "_commit_hash", None),
+        commit=(model_commit(getattr(config, "name_or_path", None) or "",
+                             getattr(policy, "revision", None))
+                or getattr(config, "_commit_hash", None)),
+        weights=weights_by_dtype(policy.model),
         param_dtypes=dict(Counter(str(p.dtype).replace("torch.", "") for p in params)),
         trainable_params=sum(p.numel() for p in params if p.requires_grad),
         total_params=sum(p.numel() for p in params))

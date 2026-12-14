@@ -57,13 +57,19 @@ class ExperimentConfig:
     seed: int = 42                    # training RNG: rollout sampling, LoRA A initialisation
 
 
+DTYPES = ("auto", "float32", "float16", "bfloat16")
+
+
 @dataclass(frozen=True)
 class ModelConfig:
     loader: str = "hf_lora"           # registered model loader: hf_lora | tiny (CPU stand-in)
     name: str = "Qwen/Qwen2.5-0.5B-Instruct"
     revision: Optional[str] = None    # Hugging Face commit to load; None = the latest. The run
                                       # manifest records the commit actually loaded either way
-    load_in_4bit: bool = True         # NF4 base weights (QLoRA); False loads fp16/fp32
+    load_in_4bit: bool = True         # NF4 base weights (QLoRA)
+    dtype: str = "auto"               # dtype of the weights that are not 4-bit (all of them when
+                                      # load_in_4bit is false): auto = the checkpoint's (bf16
+                                      # for Qwen2.5) | float32 | float16 | bfloat16
     lora_r: int = 16
     lora_alpha: int = 32
     lora_dropout: float = 0.0         # > 0 breaks rho == 1 at mu = 1 (see docs/LESSONS.md)
@@ -73,6 +79,7 @@ class ModelConfig:
     def __post_init__(self) -> None:
         _require(self.lora_r >= 1, "model.lora_r must be >= 1")
         _require(0.0 <= self.lora_dropout < 1.0, "model.lora_dropout must be in [0, 1)")
+        _require(self.dtype in DTYPES, f"model.dtype must be one of {DTYPES}")
 
 
 @dataclass(frozen=True)
@@ -248,6 +255,9 @@ class Config:
 # Settings that only decide how often progress is saved: they never change a result, so
 # they are left out of every fingerprint (changing them must not invalidate a cache).
 RESUME_ONLY = ("training.checkpoint_every", "evaluation.save_every")
+# Settings added after results were cached, at the value that reproduces the behaviour from
+# before they existed: left out of the fingerprint at that value, so those caches stay valid.
+OMITTED_AT = {"model.dtype": "auto"}
 
 
 def fingerprint_of(cfg: "Config", keys: Iterable[str], extra: Optional[dict] = None) -> str:
@@ -258,6 +268,10 @@ def fingerprint_of(cfg: "Config", keys: Iterable[str], extra: Optional[dict] = N
     for key in RESUME_ONLY:
         section, name = key.split(".")
         d[section].pop(name, None)
+    for key, value in OMITTED_AT.items():
+        section, name = key.split(".")
+        if d[section].get(name) == value:
+            d[section].pop(name)
     picked: Dict[str, Any] = {}
     for key in keys:
         node: Any = d

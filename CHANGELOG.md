@@ -54,6 +54,22 @@ settings.
   so runs that differ only in their training seed share one base-model
   evaluation.
 
+**Phase 0 results and the precision check**
+- Phase 0 ran on a Colab T4 (docs/RESULTS.md): Run 6 reproduced exactly on
+  every deterministic number; strict accuracy was 10% before and after; Run
+  6's evaluation decoding cost the base model 17 points of strict accuracy;
+  its rollouts removed 3.6% of the policy's probability per token.
+- The model commit is read from the Hugging Face cache (transformers 5 leaves
+  `config._commit_hash` unset, so Phase 0 recorded null).
+- Dtypes are counted by size, frozen and trainable apart (manifest
+  `model.weights`); Phase 0's "unquantised float32" label counted tensors.
+- `model.dtype` (auto | float32 | float16 | bfloat16) for every weight that is
+  not 4-bit; "auto" is the previous behaviour and keeps old fingerprints.
+- `grpo precision` and `notebooks/precision_t4.ipynb` compare 4-bit,
+  bfloat16, float16 and float32 on identical work (speed, memory, NaN/inf,
+  log-prob drift from float32, greedy agreement) and recommend the fastest
+  sound one, with the `model:` lines for `base.yaml`.
+
 **Resuming after a disconnect**
 - Training saves a checkpoint every `training.checkpoint_every` steps
   (default 10): adapter, AdamW moments, every RNG, history, metrics and
@@ -138,7 +154,7 @@ settings.
   on a Colab T4, and writes one summary JSON to Google Drive.
 
 **Testing**
-- 42 mutations (20 new). Two entries had gone stale when the step was edited for
+- 47 mutations (25 new). Two entries had gone stale when the step was edited for
   telemetry; `test_every_mutation_still_applies` now fails fast when that happens.
 - Every maintained notebook's Python cells must compile, and the `grpo`
   commands and configs they name must exist.
