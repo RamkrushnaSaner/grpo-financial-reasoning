@@ -83,6 +83,10 @@ settings.
   bfloat16, float16 and float32 on identical work (speed, memory, NaN/inf,
   log-prob drift from float32, greedy agreement) and recommend the fastest
   sound one, with the `model:` lines for `base.yaml`.
+- The noise floor ran on a T4 (docs/RESULTS.md): `base.yaml` in float32 under
+  seeds 1, 2 and 3 changed strict accuracy by +2.7 ± 2.8 pp from 56.5%,
+  significant in no seed; the 4-bit model went from 28.5% to 43.3% on average.
+  At this noise, three seeds per config detect differences of about 8.5 pp.
 
 **Resuming after a disconnect**
 - Training saves a checkpoint every `training.checkpoint_every` steps
