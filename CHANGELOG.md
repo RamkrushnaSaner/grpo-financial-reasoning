@@ -62,6 +62,13 @@ settings.
   bfloat16, 21.8 4-bit) and is the model exactly; 4-bit matched float32's
   greedy answer on 1 of 20 questions. `run6.yaml` keeps 4-bit.
 - `grpo summarize --json FILE` writes the rows and the spread across seeds.
+- The base-model evaluation cache (`_baselines/`) is keyed by `model.dtype`.
+  Before, float32, float16 and bfloat16 shared one baseline, so a run in
+  another precision would have compared its trained model against a baseline
+  measured in a different precision (float16 answers differ from float32 on 3
+  of 20 questions). No reported result was affected: every run so far differed
+  in a setting the key already held, or used a fresh folder. At `auto` the key
+  is unchanged; a float32 baseline cached before this change is measured once more.
 - `notebooks/noise_floor_t4.ipynb` runs `base.yaml` under seeds 1, 2 and 3 on a T4
   (one resumable stage per seed, about 1.5 hours) and reports the spread. It
   refuses to start on code older than itself: an early run against `main`

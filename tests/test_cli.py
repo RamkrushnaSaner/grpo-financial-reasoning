@@ -54,6 +54,14 @@ def test_run_writes_every_artifact(tmp_path):
     assert len(after["records"]) == after["n"]
 
 
+def test_each_precision_measures_its_own_baseline(tmp_path):
+    """Two runs that differ only in model.dtype must not share a base-model evaluation."""
+    out = _run(tmp_path, "--no-probes")
+    _run(tmp_path, "--no-probes", "--set", "model.dtype=float16")
+    baselines = sorted((out / "_baselines").glob("*.json"))    # each written only when measured
+    assert len(baselines) == 2, [b.name for b in baselines]
+
+
 def test_rerun_resumes_from_caches_and_a_change_invalidates_them(tmp_path):
     out = _run(tmp_path)
     run = out / "cpu_smoke"

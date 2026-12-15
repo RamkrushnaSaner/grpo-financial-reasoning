@@ -133,6 +133,8 @@ MUTATIONS = [
     ("precision recommendation ignores NaN/inf", "src/grpo/precision.py",
      '    return ("skipped" not in row and row["logprob_nonfinite"] == 0\n',
      '    return ("skipped" not in row\n'),
+    ("baseline label ignores the precision", "src/grpo/experiment.py",
+     '"model.dtype", "task", "evaluation.decoding"', '"task", "evaluation.decoding"'),
     ("model.dtype ignored by the loader", "src/grpo/model.py",
      '        kwargs["dtype"] = getattr(torch, model_cfg.dtype)\n', "        pass\n"),
     ("model commit read from the config only", "src/grpo/experiment.py",

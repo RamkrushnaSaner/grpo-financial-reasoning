@@ -215,6 +215,39 @@ def test_model_revision_is_part_of_the_evaluation_fingerprint(cfg):
         fingerprint_of(cfg, EVAL_KEYS)
 
 
+def test_model_dtype_is_part_of_the_evaluation_fingerprint(cfg):
+    """Precision changes the base model's answers (float16 gave another greedy answer
+    than float32 on 3 of 20 questions), so each precision measures its own baseline.
+    Before the fix all four shared one label, and a float16 run reused a float32
+    baseline: its before/after change mixed training with precision."""
+    from grpo.config import fingerprint_of
+    from grpo.experiment import EVAL_KEYS
+    labels = {d: fingerprint_of(cfg.with_overrides({"model.dtype": d}), EVAL_KEYS)
+              for d in ("auto", "float32", "float16", "bfloat16")}
+    assert len(set(labels.values())) == 4, labels
+
+
+def test_evaluation_fingerprint_at_auto_is_unchanged():
+    """At "auto", the behaviour from before model.dtype existed, the label is the one
+    computed without the setting, so baselines cached earlier stay valid."""
+    import hashlib
+    import json
+
+    from grpo.config import fingerprint_of, load_config
+    from grpo.experiment import EVAL_KEYS
+    cfg = load_config("configs/run6.yaml")          # the one config still at "auto"
+    assert cfg.model.dtype == "auto" and "model.dtype" in EVAL_KEYS
+    d, picked = cfg.to_dict(), {}
+    for key in EVAL_KEYS:
+        if key != "model.dtype":
+            node = d
+            for part in key.split("."):
+                node = node[part]
+            picked[key] = node
+    old = hashlib.sha256(json.dumps(picked, sort_keys=True, default=str).encode()).hexdigest()[:12]
+    assert fingerprint_of(cfg, EVAL_KEYS) == old
+
+
 # ---------------------------------------------------------------- primary metric
 def _ev_strict(correct, strict, fmt):
     recs = [dict(index=400 + i, subgroup="1step", correct=c, correct_strict=s, format=f,

@@ -268,12 +268,16 @@ def fingerprint_of(cfg: "Config", keys: Iterable[str], extra: Optional[dict] = N
     for key in RESUME_ONLY:
         section, name = key.split(".")
         d[section].pop(name, None)
+    omitted = set()
     for key, value in OMITTED_AT.items():
         section, name = key.split(".")
         if d[section].get(name) == value:
             d[section].pop(name)
+            omitted.add(key)
     picked: Dict[str, Any] = {}
     for key in keys:
+        if key in omitted:          # named on its own, at its old value: hash as before it existed
+            continue
         node: Any = d
         for part in key.split("."):
             node = node[part]
