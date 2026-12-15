@@ -7,6 +7,8 @@
                                           several configs (each once per seed), then a summary
     grpo summarize RUN_DIR ...            the summary table for finished runs
     grpo ask     CONFIG --question ...    one question through the base and trained policy
+    grpo evaluate CONFIG [--run-dir DIR] [--out FILE]
+                                          held-out evaluation of the base model or a trained adapter
     grpo diagnose CONFIG [--out FILE]     model commit, sampling gap, speed, decoding effect
     grpo precision CONFIG [--out FILE]    4-bit vs bf16 vs fp16 vs fp32: speed, memory, soundness
 """
@@ -64,6 +66,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--samples", type=int, default=0, help="also sample N answers for pass@k")
     p.add_argument("--sampled", action="store_true", help="sampled instead of greedy decoding")
     p.add_argument("--run-dir", help="trained run to load (default: the config's run directory)")
+
+    p = sub.add_parser("evaluate",
+                       help="held-out evaluation of the base model or a trained adapter")
+    _add_config(p)
+    p.add_argument("--run-dir",
+                   help="trained run whose adapter to evaluate (default: the base model)")
+    p.add_argument("--out", help="JSON result (default: <output_dir>/evaluate_<name>.json, or "
+                                 "<run-dir>/evaluate.json)")
+    p.add_argument("--fresh", action="store_true",
+                   help="discard the progress of an interrupted evaluation")
 
     p = sub.add_parser("diagnose", help="measure the model and GPU before a long job (phase 0)")
     _add_config(p)
@@ -139,6 +151,23 @@ def cmd_validate() -> None:
     print("Test 7 (reference != trained policy) needs a trained adapter; `grpo run` performs it.")
 
 
+def cmd_evaluate(args) -> None:
+    from .config import load_config
+    from .experiment import evaluate_model, format_evaluation
+
+    cfg = load_config(args.config, args.overrides)
+    run_dir = Path(args.run_dir) if args.run_dir else None
+    out = Path(args.out) if args.out else (run_dir / "evaluate.json" if run_dir else
+                                           Path(cfg.experiment.output_dir) /
+                                           f"evaluate_{cfg.experiment.name}.json")
+    try:
+        result = evaluate_model(cfg, run_dir=run_dir, out=out, fresh=args.fresh)
+    except FileNotFoundError as e:
+        raise SystemExit(str(e)) from None
+    print(format_evaluation(result))
+    print(f"wrote {out}")
+
+
 def cmd_ask(args) -> None:
     from .config import load_config
     from .data import build_task
@@ -192,6 +221,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                                         for r in rows], seeds=aggregate_seeds(rows)), args.json)
     elif args.command == "ask":
         cmd_ask(args)
+    elif args.command == "evaluate":
+        cmd_evaluate(args)
     elif args.command == "diagnose":
         cmd_diagnose(args)
     elif args.command == "precision":

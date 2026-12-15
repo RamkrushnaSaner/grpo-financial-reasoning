@@ -96,3 +96,20 @@ def mean_sd(values: Sequence[float]) -> Dict[str, float]:
     return dict(n=int(v.size), mean=float(v.mean()),
                 sd=float(v.std(ddof=1)) if v.size > 1 else float("nan"),
                 min=float(v.min()), max=float(v.max()))
+
+
+def answer_agreement(reference: Sequence[dict], records: Sequence[dict]) -> Dict[str, object]:
+    """How far two evaluations of the same questions agree, record by record: identical
+    answer text, identical token count, identical strict verdict, and the questions
+    whose text differs. Used to check that a faster way of evaluating (batching) gives
+    the answers of the original one."""
+    if [r["index"] for r in reference] != [r["index"] for r in records]:
+        raise ValueError("the evaluations are of different questions")
+    pairs = list(zip(reference, records, strict=True))
+    differ = [a["index"] for a, b in pairs if a["text"] != b["text"]]
+    return dict(n=len(records), same_text=len(records) - len(differ),
+                same_tokens=sum(a["tokens"] == b["tokens"] for a, b in pairs),
+                same_strict=sum(a["correct_strict"] == b["correct_strict"] for a, b in pairs),
+                strict_reference=float(np.mean([r["correct_strict"] for r in reference])),
+                strict=float(np.mean([r["correct_strict"] for r in records])),
+                differing_questions=differ)

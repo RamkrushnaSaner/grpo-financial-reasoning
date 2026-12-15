@@ -54,6 +54,41 @@ def test_run_writes_every_artifact(tmp_path):
     assert len(after["records"]) == after["n"]
 
 
+def test_evaluate_scores_the_base_model_and_reuses_the_result(tmp_path, capsys):
+    out = tmp_path / "base.json"
+    args = ["evaluate", SMOKE, "--set", f"experiment.output_dir={tmp_path}", "--out", str(out)]
+    assert main(args) == 0
+    first = json.loads(out.read_text())
+    assert first["adapter"] is None and len(first["records"]) == first["n"]
+    assert "strict" in capsys.readouterr().out
+    assert main(args) == 0                                       # same settings: stored result
+    assert "cache hit" in capsys.readouterr().out
+    assert json.loads(out.read_text()) == first
+    assert main([*args, "--set", "evaluation.batch_size=4"]) == 0   # new settings: re-evaluated
+    printed = capsys.readouterr().out
+    assert "cache stale" in printed and "batch size 4" in printed
+    assert json.loads(out.read_text())["records"] == first["records"]
+
+
+def test_evaluate_rescores_a_trained_run_exactly(tmp_path):
+    """Re-scoring a run's saved adapter under the run's own settings gives exactly the
+    records of the evaluation the pipeline made right after training."""
+    out = _run(tmp_path, "--no-probes")
+    run_dir, ev = out / "cpu_smoke", tmp_path / "rescored.json"
+    base = ["evaluate", SMOKE, "--set", f"experiment.output_dir={out}", "--out", str(ev)]
+    assert main(base) == 0                  # the base model first, into the same file:
+    assert main([*base, "--run-dir", str(run_dir)]) == 0    # the adapter is in the key
+    result = json.loads(ev.read_text())
+    assert result["adapter"] == str(run_dir / "adapter.pt")
+    assert result["records"] == json.loads((run_dir / "eval_after.json").read_text())["records"]
+
+
+def test_evaluate_without_an_adapter_stops_before_loading(tmp_path):
+    with pytest.raises(SystemExit, match="no trained adapter"):
+        main(["evaluate", SMOKE, "--run-dir", str(tmp_path / "missing"),
+              "--out", str(tmp_path / "x.json")])
+
+
 def test_each_precision_measures_its_own_baseline(tmp_path):
     """Two runs that differ only in model.dtype must not share a base-model evaluation."""
     out = _run(tmp_path, "--no-probes")
@@ -154,7 +189,7 @@ def test_summary_holm_adjusts_across_runs_and_groups_seeds(tmp_path):
 def test_parser_lists_the_documented_commands():
     sub = next(a for a in build_parser()._actions if a.dest == "command")
     assert set(sub.choices) == {"validate", "config", "run", "sweep", "summarize", "ask",
-                                "diagnose", "precision"}
+                                "evaluate", "diagnose", "precision"}
 
 
 def test_logger_switches_file_between_runs(tmp_path):

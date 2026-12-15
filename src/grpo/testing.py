@@ -63,11 +63,14 @@ class TinyLoRALM(nn.Module):
     @torch.no_grad()
     def generate(self, input_ids, max_new_tokens=8, do_sample=False, temperature=1.0,
                  top_p=1.0, top_k=0, repetition_penalty=1.0, num_return_sequences=1,
-                 pad_token_id=0, min_new_tokens=0):
+                 pad_token_id=0, min_new_tokens=0, attention_mask=None):
         """Samples from the full distribution: top_p, top_k and repetition_penalty
         are accepted for signature compatibility and ignored. How Hugging Face
         applies them is tested on the real HF path (tests/test_hf_integration.py).
-        The stop token (1) cannot be drawn before ``min_new_tokens``."""
+        The stop token (1) cannot be drawn before ``min_new_tokens``.
+        ``attention_mask`` is accepted and ignored: this model has no attention (each
+        position's logits depend on its own token only), so left padding cannot change
+        an answer; batched padding is tested on the real HF path."""
         seqs = input_ids.repeat(num_return_sequences, 1)
         done = torch.zeros(seqs.shape[0], dtype=torch.bool)
         for step in range(max_new_tokens):

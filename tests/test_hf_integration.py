@@ -51,6 +51,8 @@ def tiny_qwen(tmp_path_factory):
     tok.chat_template = CHAT_TEMPLATE
     tok.save_pretrained(d)
     eos, pad = tok.convert_tokens_to_ids("<|im_end|>"), tok.convert_tokens_to_ids("<|endoftext|>")
+    import torch
+    torch.manual_seed(0)                            # the same random model in every run
     model = Qwen2ForCausalLM(Qwen2Config(
         vocab_size=len(tok), hidden_size=32, intermediate_size=64, num_hidden_layers=2,
         num_attention_heads=4, num_key_value_heads=2, max_position_embeddings=512,
@@ -190,6 +192,36 @@ def test_model_dtype_reaches_the_frozen_weights(tiny_qwen, tmp_path):
         policy = load_policy(_cfg(tmp_path, name).with_overrides({"model.dtype": dtype}).model)
         w = weights_by_dtype(policy.model)
         assert set(w["frozen"]) == {dtype} and set(w["trainable"]) == {"float32"}
+
+
+def test_batched_evaluation_matches_one_at_a_time(tiny_qwen, tmp_path):
+    """On the real Qwen2 code path, greedy answers generated in left-padded batches
+    (prompts of different lengths, so padding and the attention mask matter) are the
+    answers generated one question per call: same text, same token count, same order.
+    (Stopping inside a batch is tested exactly in test_evaluation.py, and against the
+    real model's one-at-a-time records on a T4: notebooks/batched_eval_t4.ipynb.)"""
+    import torch
+
+    from grpo.algorithm import build_prompt_ids
+    from grpo.data import build_task
+    from grpo.evaluation import evaluate
+    name, _, _ = tiny_qwen
+    cfg = _cfg(tmp_path, name).with_overrides({"evaluation.n": 16, "evaluation.k": 0})
+    policy, task = load_policy(cfg.model), build_task(cfg.task)
+    with torch.no_grad():       # larger random weights: answers depend on the question
+        for key, w in policy.model.named_parameters():
+            if "layers" in key and "norm" not in key and "lora" not in key and w.dim() == 2:
+                w.mul_(8)
+    widths = {build_prompt_ids(policy, task.messages(task[i])).shape[1]
+              for i in task.eval_indices(16)}
+    assert len(widths) > 1                          # the batches really are padded
+    ref = evaluate(policy, task, cfg, log=lambda *a: None)
+    assert len({r["text"] for r in ref["records"]}) > 3    # a mix-up of rows would show
+    for bs in (5, 16):
+        out = evaluate(policy, task, cfg.with_overrides({"evaluation.batch_size": bs}),
+                       log=lambda *a: None)
+        assert [(r["text"], r["tokens"]) for r in out["records"]] == \
+            [(r["text"], r["tokens"]) for r in ref["records"]], bs
 
 
 def test_precision_study_measures_and_resumes(tiny_qwen, tmp_path, monkeypatch):
