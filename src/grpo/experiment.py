@@ -59,9 +59,12 @@ from .validation import validate_math, validate_reference_policy
 # Settings that change a held-out evaluation of the BASE model. Training's ``sampling``
 # and ``experiment.seed`` are deliberately absent: evaluation has its own decoding and
 # its own seed, so runs that differ only in how they train share one baseline.
-EVAL_KEYS = ("model.loader", "model.name", "model.revision", "model.load_in_4bit", "task",
-             "evaluation.decoding", "evaluation.n", "evaluation.k", "evaluation.k_questions",
-             "evaluation.seed")
+# ``model.dtype`` is present because precision changes answers (float16 gave another
+# greedy answer than float32 on 3 of 20 questions); at "auto" it is left out of the hash
+# (config.OMITTED_AT), so baselines cached before the setting existed stay valid.
+EVAL_KEYS = ("model.loader", "model.name", "model.revision", "model.load_in_4bit",
+             "model.dtype", "task", "evaluation.decoding", "evaluation.n", "evaluation.k",
+             "evaluation.k_questions", "evaluation.seed")
 # Settings that change how the policy is constructed (a loaded policy can be reused across
 # configs that agree on these). The seed is one: it draws the LoRA A initialisation when
 # the model is loaded, so reusing a policy loaded under another seed would make a sweep

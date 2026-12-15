@@ -183,3 +183,17 @@ def test_model_dtype_is_validated_and_auto_keeps_old_fingerprints():
     assert fingerprint_of(base.with_overrides({"model.dtype": "float32"}), ("model",)) != old
     with pytest.raises(ConfigError, match="model.dtype"):
         base.with_overrides({"model.dtype": "float8"})
+
+
+def test_fingerprint_skips_only_settings_omitted_at_their_old_value():
+    """A key named on its own (``model.dtype`` in the evaluation key) is left out of
+    the hash only at the value it is omitted at; any other missing key is an error,
+    never silently skipped."""
+    run6 = load_config("configs/run6.yaml")         # model.dtype: auto
+    assert fingerprint_of(run6, ("model.name", "model.dtype")) == \
+        fingerprint_of(run6, ("model.name",))
+    f32 = run6.with_overrides({"model.dtype": "float32"})
+    assert fingerprint_of(f32, ("model.name", "model.dtype")) != \
+        fingerprint_of(f32, ("model.name",))
+    with pytest.raises(KeyError):
+        fingerprint_of(run6, ("model.no_such_setting",))

@@ -180,8 +180,8 @@ component and runs it through the real code (`test_custom_component_plugs_in_by_
 | `report.md`, `curves.png`, `before_after.png` | summaries |
 
 Base-model evaluations go to `<output_dir>/_baselines/<fingerprint>.json` and
-are shared by every run whose model, task and evaluation settings
-match (the training seed is not one of them: evaluation has its own
+are shared by every run whose model (name, revision, 4-bit, precision), task
+and evaluation settings match (the training seed is not one of them: evaluation has its own
 `evaluation.seed`, so `grpo sweep --seeds` measures the base model once). Each stage is reused only when its fingerprint matches (the settings
 that can change its output); otherwise it is recomputed. Re-running a config
 therefore resumes rather than repeats, and changing one setting reruns exactly
