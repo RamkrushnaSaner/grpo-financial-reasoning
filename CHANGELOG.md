@@ -53,6 +53,25 @@ settings.
 - pass@k sampling uses its own `evaluation.seed` instead of `experiment.seed`,
   so runs that differ only in their training seed share one base-model
   evaluation.
+- Batched evaluation (roadmap step 1a): `evaluation.batch_size` answers that
+  many greedy questions per `generate` call, left-padded with an attention mask;
+  each answer ends at its own first stop token. Batches are fixed blocks counted
+  from question 0 and progress is saved only at their ends, so a resumed
+  evaluation batches exactly as an uninterrupted one. pass@k sampling stays per
+  question and in order, so it draws the same random numbers. At 1 (the default,
+  and `base.yaml` until the T4 check) the evaluation and its cache key are
+  exactly as before. Before, the 200 questions were answered one per call: 13.6
+  minutes for the base model on a T4, longer than training.
+- `grpo evaluate CONFIG [--run-dir DIR] [--out FILE]` evaluates the base model
+  or a saved adapter under the config's evaluation settings (cached by the
+  settings and the adapter's hash; resumable), so saved adapters can be
+  re-scored without retraining.
+- `notebooks/batched_eval_t4.ipynb` checks batching on a T4 (~30 min): the 200
+  questions one at a time, then in batches of 8, 16, 32 and 64, answer by
+  answer against it (`grpo.stats.answer_agreement`), and the full `base.yaml`
+  evaluation timed. A batch size passes with at least 99% identical answers and
+  strict accuracy within one question; the fastest that passes goes into
+  `base.yaml`.
 
 **Full-precision model**
 - `base.yaml` loads the model in float32 without 4-bit quantisation
