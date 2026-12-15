@@ -256,7 +256,7 @@ The same pattern covers tasks (`grpo.data.TASKS`), reward components (`grpo.rewa
 | the model commit read from the config only (null in transformers 5) | `test_model_commit_is_read_from_the_hugging_face_cache` |
 | dtypes counted by tensor, not by size | `test_dtypes_are_counted_by_size_not_by_tensor` |
 
-47 of 47 mutations make the suite fail (`make mutation` reruns the check; `test_every_mutation_still_applies` fails fast if a refactor retires one). The golden test (`test_update_matches_the_original_implementation`) additionally catches every mutation of the update itself, on both AVX-512 and generic CPU kernels.
+48 of 48 mutations make the suite fail (`make mutation` reruns the check; `test_every_mutation_still_applies` fails fast if a refactor retires one). The golden test (`test_update_matches_the_original_implementation`) additionally catches every mutation of the update itself, on both AVX-512 and generic CPU kernels.
 
 ---
 
