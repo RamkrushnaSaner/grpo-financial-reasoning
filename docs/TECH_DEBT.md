@@ -8,18 +8,23 @@ marked **fixed** were resolved in v2.0.0 and are listed so the history is clear.
 
 (A1, first the untested GPU path and then the choice of weight precision, is fixed: see the table at the end.)
 
-**A2. The noise floor has not been measured.** `base.yaml` now evaluates 200
-deduplicated questions (fixed in 2.1, below), but no config has been run under
-more than one seed, so how far two runs of the same config differ is unknown.
-*Action:* `make noise-floor` (base under seeds 1, 2, 3) before claiming a
-difference between methods; compare configs only by differences larger than
-the spread it reports.
+**A2. Three seeds cannot resolve the differences training produces.** The
+noise floor (2026-12-15, docs/RESULTS.md) is an sd of 2.75 pp of strict
+accuracy between seeds of `base.yaml`, while 60 steps move accuracy by +2.7 pp
+on average (KL 0.02–0.03). Three seeds per config detect a difference of
+8.5 pp with 80% power and a 3 pp difference 18% of the time; 3 pp needs about
+15 seeds per config. *Action:* before A3, make the comparison sensitive enough:
+train longer, so that training's effect clears the noise; or use more seeds;
+or use a measure with less evaluation noise (sampled accuracy over several
+answers per question).
 
 **A3. The reward has a known loophole.** `correct_graded` parses the last
 number when the `Answer:` tag is missing, so correctness can be earned without
 the output contract; in Run 6 format compliance fell 61.7% → 20.0%.
 `configs/gated.yaml` (`correct_gated`) closes it but has never been trained.
-*Action:* `grpo sweep configs/base.yaml configs/gated.yaml --seeds 1 2 3`.
+*Action:* `grpo sweep configs/base.yaml configs/gated.yaml` with the design
+A2 settles; at three seeds and 60 steps the comparison would almost surely
+find nothing.
 
 **A4. Projections rounded to one decimal count as wrong.** The relative
 tolerance (fixed in 2.1, below) accepts answers within 0.5% of the label, so
@@ -68,7 +73,11 @@ checkpoint selection; the adapter evaluated is always the last one.
 
 **C2. Training telemetry is confounded by question difficulty**: one question
 per step means window-to-window changes in training accuracy mix learning with
-which questions were drawn. Only the held-out comparison is paired.
+which questions were drawn. Only the held-out comparison is paired. In the
+noise floor runs, training `gain` was −0.11 to −0.13 on float32 while held-out
+accuracy rose: the last 15 training questions hold 11 percentage questions
+against 6 in the first 15. Differences in `gain` between runs are still fair
+(the order is shared); its sign within one run is not a learning measure.
 
 **C3. Memory and speed.** Gradient checkpointing is off (it conflicts with
 adapter swapping) and sequences are scored one at a time; generation is most of
@@ -100,6 +109,7 @@ numbers; its provenance note lists them.
 | Headline accuracy credited answers outside the output contract | strict accuracy (correct and `Answer: <number>`) is the primary metric and the verdict; lenient is reported next to it |
 | Several runs each tested at p < 0.05 with no correction | the summary adds Holm-adjusted p-values across the runs in the table |
 | No way to measure seed noise | `grpo sweep ... --seeds` and `make noise-floor`: mean, sd and range across seeds; seeds share one baseline via `evaluation.seed` |
+| The noise floor had not been measured (A2 before 2026-12-15) | `notebooks/noise_floor_t4.ipynb` on a T4: sd 2.75 pp of strict accuracy across seeds 1–3 of `base.yaml` in float32; what that implies is the new A2 |
 | The format bonus was paid for the tag alone ("The Answer: is 7 then 8"), from which the strict parser reads no answer | `task.strict_format`: the format reward and metric need an `Answer: <number>` the strict parser reads, so they agree with `correct_gated` and strict accuracy |
 | The parser read "Answer: 1,234.50" as 1, and an answer with a Unicode minus ("−5.2") or a minus before the dollar sign ("-$5.2") as positive | thousands separators, U+2212 and similar minus signs, and "-$" are read correctly; `task.legacy_parser` keeps Run 6's parser |
 | The weight precision was not chosen; the 4-bit model kept bfloat16 parts a T4 cannot run natively | `grpo precision` on a T4: float32 was the fastest and exact, 4-bit the slowest and matched float32's greedy answer on 1 of 20 questions; `base.yaml` uses float32, pinned to commit 7ae5576 |

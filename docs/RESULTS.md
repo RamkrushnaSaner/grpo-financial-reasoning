@@ -16,6 +16,7 @@ Every number here comes from an executed run. Runs used **different evaluation s
 | **6** | **master pipeline** | **60** | **60** | **160** | **`configs/run6.yaml`; the reported run** |
 | phase 0 | Run 6 reproduced with v2.1 code, plus diagnostics | 60 | 60 | 160 | Tesla T4, 2026-12-14; below |
 | precision | the base model stored four ways, same work | — | 20 | 160 | Tesla T4, 2026-12-14; below |
+| noise floor | `base.yaml` under seeds 1, 2, 3, float32 and 4-bit | 60 | 200 | 160 | Tesla T4, 2026-12-15; below |
 
 ---
 
@@ -95,6 +96,22 @@ Everything deterministic matches, and so does the training: the greedy numbers a
 - **float32 is the fastest on a T4 and is the model exactly.** For a 0.5B model the work is too small to profit from half precision; the T4 has no native bfloat16; 4-bit layers dequantise on every call. `base.yaml` now uses float32, pinned to the commit above.
 - **4-bit changed the model.** Its greedy answer matched float32's on 1 of 20 questions, and it answered 6 of 20 correctly against 11 for float32 (n = 20; indicative). Run 6 trained and measured this 4-bit model; together with the repetition penalty above, its base model was a weakened one.
 - Memory is not a constraint: float32 peaks at 7.1 GB of 15.
+
+### Noise floor (`notebooks/noise_floor_t4.ipynb`, Tesla T4, 2026-12-15)
+
+`base.yaml` trained three times with only `experiment.seed` changed: 60 steps, 200 held-out questions (dataset version 2), greedy strict accuracy, one shared baseline. Float32: code 6cbce94, model commit 7ae5576. For comparison, a first attempt ran the earlier `base.yaml` (code 6a9141c), which differed only in loading the model in 4-bit with the revision unpinned; same seeds, same questions.
+
+| model | before | after (seeds 1 / 2 / 3) | change, mean ± sd | range | significant | KL at the end |
+|---|---|---|---|---|---|---|
+| **float32** | **56.5%** | 61.0 / 60.5 / 56.0% | **+2.7 ± 2.8 pp** | −0.5 .. +4.5 | 0 of 3 (p = 0.11, 0.12, 1) | 0.020–0.032 |
+| 4-bit | 28.5% | 37.0 / 45.5 / 47.5% | +14.8 ± 5.6 pp | +8.5 .. +19.0 | 3 of 3 (Holm p ≤ 0.0015) | 0.023–0.033 |
+
+- **The untrained float32 model beats every trained 4-bit model** (56.5% against 37.0–47.5%). Loading the model in 4-bit cost 28 points of strict accuracy, and 60 GRPO steps won back about half of that. Much of what training gained on the 4-bit model, Run 6 included, was compensating for quantisation.
+- **On the float32 model, 60 steps barely move the policy.** The change is +2.7 pp on average and significant in no seed; its 95% interval is −4.2 to +9.5 pp (t, 2 df). KL to the base model ended at 0.02–0.03. Format was already 97% before training and 100% after.
+- **The noise floor is an sd of 2.8 pp between seeds.** Three seeds make this a rough estimate: the 95% interval for the sd is 1.4 to 17 pp (χ², 2 df). It is smaller than the binomial standard error of one 200-question accuracy (3.5 pp) because every run answers the same questions greedily and stays close to the base model.
+- **Three seeds per config cannot resolve differences of the size training produces.** With an sd of 2.75 pp, comparing two configs at three seeds each detects a difference of 8.5 pp with 80% power (two-sided t-test, α = 0.05); a 3 pp difference is detected 18% of the time. Detecting 3 pp needs about 15 seeds per config, and 5 pp about 6.
+- **Training reward fell while held-out accuracy rose** (`gain` −0.11 to −0.13 on float32, +0.08 to +0.11 on 4-bit). `gain` compares the first 15 training questions with the last 15, which are the same in every run (TECH_DEBT C2), and the last 15 hold 11 percentage questions (margin, growth) against 6. It mixes learning with the question mix; only the held-out comparison is paired.
+- Times (float32): baseline 13.6 min once, training 7.8 min and evaluation after 13.5–13.9 min per seed.
 
 ### Question-level A/B (15 questions)
 
