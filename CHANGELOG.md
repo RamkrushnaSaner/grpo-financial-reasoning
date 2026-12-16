@@ -116,8 +116,12 @@ settings.
   `report.md` and `curve.png`. The mini-test's random numbers are set aside and
   restored, so training is bit-for-bit the run without it (tested); the points
   are kept in the checkpoints, so a resumed run continues the chart. The chart's
-  settings key the training cache only when it is on. Off in `base.yaml` until
-  `notebooks/learning_curve_t4.ipynb` (120 steps, a mini-test every 10) has run.
+  settings key the training cache only when it is on. Off in `base.yaml`.
+- The learning curve ran on a T4 (docs/RESULTS.md): 120 steps of `base.yaml`
+  with a mini-test every 10. Sampled strict accuracy on the chart rose 30.5
+  points by step 60 (69% of it by step 30) and was flat from 60 to 120 (−2.3);
+  the full evaluation after 120 steps (52.1%) is at most about 4 points above
+  the same seed after 60 (48.1%). `base.yaml` keeps 60 steps and the chart off.
 - `notebooks/batched_eval_t4.ipynb` checks batching on a T4 (~30 min): the 200
   questions one at a time, then in batches of 8, 16, 32 and 64, answer by
   answer against it (`grpo.stats.answer_agreement`), and the full `base.yaml`

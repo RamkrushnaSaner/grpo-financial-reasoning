@@ -19,6 +19,7 @@ Every number here comes from an executed run. Runs used **different evaluation s
 | noise floor | `base.yaml` under seeds 1, 2, 3, float32 and 4-bit | 60 | 200 | 160 | Tesla T4, 2026-12-15; below |
 | batched evaluation | the base model's evaluation, one at a time and in batches of 8–64 | — | 200 | 160 | Tesla T4, 2026-12-16; below |
 | sampled strict accuracy | the noise-floor models re-scored with 8 samples per question | — | 200 | 160 | Tesla T4, 2026-12-16; below |
+| learning curve | `base.yaml` for 120 steps (seed 1) with the progress chart every 10 steps | 120 | 200 | 160 | Tesla T4, 2026-12-16; below |
 
 ---
 
@@ -148,6 +149,23 @@ The base model and the three noise-floor models (their saved adapters, not retra
 - **Decision (fixed before the run): adopted.** The sampled score won on both measures, so the sampled strict accuracy with 8 samples is the primary metric from now on: `base.yaml` samples 8 answers for all 200 questions, the verdict and the summary table use it with a paired z-test over questions, and greedy strict accuracy is reported next to it. One evaluation takes about 5 minutes on a T4.
 - **Three seeds per config now detect differences of about 6 pp** (sd 2.0 pp; 80% power, two-sided t, α = 0.05), against 8.5 pp on greedy accuracy, for an effect of +23 pp instead of +3. 5 pp needs 4 seeds and 3 pp needs 8. The sd still comes from three seeds (95% interval 1.0 to 12.4 pp).
 - **Checks.** Batched samples agree with the one-question-per-call samples of the noise-floor run: 28.96% against 28.61% lenient on the first 60 questions, z = +0.12 (pass: |z| ≤ 2). Re-scoring each trained model reproduced its noise-floor greedy answers, 200 of 200 for every seed.
+
+### Learning curve (`notebooks/learning_curve_t4.ipynb`, Tesla T4, 2026-12-16)
+
+`base.yaml` trained for 120 steps instead of 60 (seed 1, code 08cda29) with the progress chart: a held-out mini-test before step 1 and every 10 steps (the first 64 held-out questions, 4 samples each), and the full evaluation (200 questions, 8 samples) before and after. A 120-step schedule starts with the 60-step one, so up to step 60 this run repeats the noise floor's seed 1 (the same model up to GPU sampling nondeterminism); steps 61–120 are extra training.
+
+| step | 0 | 10 | 20 | 30 | 40 | 50 | **60** | 70 | 80 | 90 | 100 | 110 | 120 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| sampled strict (64 questions) | 19.1 | 29.7 | 37.5 | 40.2 | 41.0 | 44.9 | **49.6** | 46.9 | 46.9 | 46.5 | 45.3 | 46.9 | 47.3 |
+| greedy strict (64 questions) | 51.6 | 56.3 | 54.7 | 54.7 | 51.6 | 54.7 | 60.9 | 57.8 | 53.1 | 53.1 | 57.8 | 59.4 | 62.5 |
+| mean length (tokens) | 49 | 49 | 49 | 51 | 66 | 57 | 50 | 51 | 51 | 48 | 49 | 48 | 48 |
+
+- **The gain comes in the first 60 steps, most of it early.** On the chart, sampled strict accuracy rose 30.5 points by step 60, 69% of that by step 30. From step 60 to 120 it moved −2.3 points: flat. The points from 70 to 120 average 46.6%, and one point's sampling noise alone is about 3 points.
+- **The full evaluation agrees that extra steps buy little.** After 120 steps: sampled strict 23.2% → 52.1% (+28.9 pp) and greedy strict 56.5% → 62.5%, on 200 questions. The same seed after 60 steps (noise floor) reached 48.1% and 61.0%. The extra 60 steps add at most about 4 points of sampled accuracy, from one seed, against +25 in the first 60.
+- **The plateau is near what the model can do consistently.** Sampled strict accuracy levels off about 10 points below greedy strict accuracy (47–52% against 59–63%). As argued above, the policy has made its best answer much more likely, and moving beyond that needs better answers rather than more of the same steps.
+- **A transient change in length.** Answers grew from 49 to 66 tokens around step 40, then returned to about 48 by step 90. Format stayed at 98–100% throughout.
+- **The chart measures the right thing.** At steps 0 and 120 its greedy accuracy equals the full evaluation's on the same 64 questions exactly (51.6% and 62.5%), and its sampled accuracy agrees within sampling luck (19.1% vs 20.7%, 47.3% vs 45.7%; the chart uses 4 samples, the full evaluation 8).
+- **Cost.** Training took 13.7 minutes for 120 steps, plus 12.9 minutes for the 13 mini-tests (about 1 minute each). `base.yaml` keeps 60 steps and the chart off. Experiments about the schedule turn the chart on; every 20 steps adds about 4 minutes to a 60-step run.
 
 ### Question-level A/B (15 questions)
 
