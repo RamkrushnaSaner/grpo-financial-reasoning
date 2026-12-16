@@ -352,22 +352,76 @@ def test_interrupted_evaluation_resumes_with_identical_records(tmp_path, monkeyp
 
 
 # ---------------------------------------------------------------- batched evaluation
-def test_batched_evaluation_gives_the_records_of_one_at_a_time(cfg):
+GREEDY_FIELDS = ("index", "subgroup", "correct", "correct_strict", "format", "tokens", "text")
+
+
+class _StrictParityTask(_ParityTask):
+    """Also strict-correct when the length is a multiple of 3, so lenient and strict
+    sample counts differ and both depend on which answers were sampled."""
+
+    def is_correct_strict(self, text, sample):
+        return len(text) % 3 == 0
+
+
+def test_batched_evaluation_gives_the_greedy_records_of_one_at_a_time(cfg):
     """Greedy answers generated in batches (including a last, partial batch and a batch
-    larger than the evaluation) give exactly the records and metrics of the original
-    one-question-per-call evaluation, pass@k counts included: sampling stays per
-    question and in order, so it draws the same random numbers."""
+    larger than the evaluation) are exactly those of the original one-question-per-call
+    evaluation. Samples are batched too, so they are another draw: same fields, same
+    number per question."""
     from grpo.testing import tiny_policy
     c = cfg.with_overrides({"evaluation.n": 12, "evaluation.k": 3, "evaluation.k_questions": 6})
-    task, policy = _ParityTask(version=1), make_trained(tiny_policy())
+    task, policy = _StrictParityTask(version=1), make_trained(tiny_policy())
     ref = evaluate(policy, task, c, log=lambda *a: None)
     assert len({r["n_correct"] for r in ref["records"] if "n_correct" in r}) > 1
     for bs in (2, 5, 12, 20):
         out = evaluate(policy, task, c.with_overrides({"evaluation.batch_size": bs}),
                        log=lambda *a: None)
-        assert out["records"] == ref["records"], bs
-        assert {k: v for k, v in out.items() if k != "eval_sec"} == \
-            {k: v for k, v in ref.items() if k != "eval_sec"}
+        assert [{f: r[f] for f in GREEDY_FIELDS} for r in out["records"]] == \
+            [{f: r[f] for f in GREEDY_FIELDS} for r in ref["records"]], bs
+        for key in ("acc_strict", "acc_overall", "format", "mean_len", "n", "n_sampled"):
+            assert out[key] == ref[key], (bs, key)
+        assert [len(r.get("samples_strict", [])) for r in out["records"]] == [3] * 6 + [0] * 6
+
+
+def test_batched_samples_come_from_the_same_distribution(cfg):
+    """Over many samples, batched sampling and one-question-per-call sampling give the
+    same rates, lenient and strict (the tiny model's answers have known, varied odds)."""
+    from grpo.testing import tiny_policy
+    c = cfg.with_overrides({"evaluation.n": 8, "evaluation.k": 60, "evaluation.k_questions": 0})
+    task, policy = _StrictParityTask(version=1), make_trained(tiny_policy())
+    one = evaluate(policy, task, c, log=lambda *a: None)
+    batched = evaluate(policy, task, c.with_overrides({"evaluation.batch_size": 240}),
+                       log=lambda *a: None)
+    for key in ("pass@1", "pass@1_strict"):
+        assert 0.05 < one[key] < 0.95                      # rates with room to differ
+        assert abs(one[key] - batched[key]) < 0.06, key   # 480 samples each: sd ~0.03
+    assert [r["n_correct"] for r in one["records"]] != [r["n_correct"] for r in batched["records"]]
+
+
+def test_batched_sampling_is_reproducible(cfg):
+    from grpo.testing import tiny_policy
+    c = cfg.with_overrides({"evaluation.n": 9, "evaluation.k": 4, "evaluation.k_questions": 0,
+                            "evaluation.batch_size": 8})
+    task, policy = _StrictParityTask(version=1), make_trained(tiny_policy())
+    a = evaluate(policy, task, c, log=lambda *a: None)
+    b = evaluate(policy, task, c, log=lambda *a: None)
+    assert a["records"] == b["records"]
+
+
+def test_sample_stats_counts_lenient_and_strict_answers():
+    from grpo.evaluation.heldout import sample_stats
+
+    class Task:
+        def is_correct(self, text, sample):
+            return text.startswith("ok")
+
+        def is_correct_strict(self, text, sample):
+            return text == "ok strict"
+    out = sample_stats(Task(), {}, ["ok strict", "ok", "no", "ok strict"])
+    assert (out["n_correct"], out["n_correct_strict"]) == (3, 2)
+    assert out["samples_strict"] == [1, 0, 0, 1]
+    assert (out["pass_at_1"], out["pass_at_1_strict"]) == (0.75, 0.5)
+    assert (out["pass_at_k"], out["pass_at_k_strict"]) == (1.0, 1.0)
 
 
 def test_batched_evaluation_resumes_with_identical_records(tmp_path, monkeypatch, cfg):
@@ -484,3 +538,55 @@ def test_answer_agreement_counts_identical_answers_and_names_the_others():
     assert (out["strict_reference"], out["strict"]) == (pytest.approx(1 / 3), pytest.approx(2 / 3))
     with pytest.raises(ValueError, match="different questions"):
         answer_agreement(ref, new[::-1])
+
+
+def test_sampled_answers_groups_k_draws_per_prompt():
+    """Each left-padded prompt row is repeated k times, prompt by prompt, and the k
+    answers that come back for a prompt are the ones generated from its rows."""
+    from types import SimpleNamespace
+
+    import torch
+
+    from grpo.evaluation.heldout import sampled_answers
+    from grpo.testing import FakeTokenizer
+    seen = {}
+
+    def generate(ids, attention_mask=None, pad_token_id=None, **kw):
+        seen.update(ids=ids.clone(), mask=attention_mask.clone())
+        gen = torch.tensor([[5 + i, 1, 0] for i in range(ids.shape[0])])   # row i says str(i)
+        return torch.cat([ids, gen], 1)
+    policy = SimpleNamespace(tokenizer=FakeTokenizer(), model=SimpleNamespace(generate=generate),
+                             stop_token_ids=lambda: [1])
+    prompts = [torch.tensor([[2, 3]]), torch.tensor([[4, 5, 6, 7]])]
+    assert sampled_answers(policy, prompts, 2, {}) == [["2", "3"], ["4", "5"]]
+    assert seen["ids"].tolist() == [[0, 0, 2, 3], [0, 0, 2, 3], [4, 5, 6, 7], [4, 5, 6, 7]]
+    assert seen["mask"].tolist() == [[0, 0, 1, 1], [0, 0, 1, 1], [1, 1, 1, 1], [1, 1, 1, 1]]
+
+
+def test_batched_sampling_has_its_own_evaluation_label(cfg):
+    """Batched samples are another draw, so an evaluation that samples in batches never
+    reuses one cached from one-question-per-call sampling; without sampling, or one at a
+    time, the label is the plain one."""
+    from grpo.config import fingerprint_of
+    from grpo.experiment import EVAL_KEYS, eval_fingerprint
+    for k, bs, own in ((6, 8, True), (6, 1, False), (0, 8, False)):
+        c = cfg.with_overrides({"evaluation.k": k, "evaluation.batch_size": bs})
+        assert (eval_fingerprint(c) != fingerprint_of(c, EVAL_KEYS)) is own, (k, bs)
+
+
+def test_comparison_reports_sampled_strict_accuracy_paired():
+    from grpo.evaluation.heldout import summarize_records
+    from grpo.evaluation.report import compare
+
+    def ev(p1s):
+        recs = [dict(index=i, subgroup="1-step", correct=True, correct_strict=True, format=True,
+                     tokens=10, text="", n_correct=1, pass_at_1=0.5, pass_at_k=1.0,
+                     n_correct_strict=round(p * 4), pass_at_1_strict=p, pass_at_k_strict=1.0,
+                     samples_strict=[1] * round(p * 4) + [0] * (4 - round(p * 4)))
+                for i, p in enumerate(p1s)]
+        return summarize_records(recs, k=4)
+    before, after = ev([0.25] * 30), ev([0.75] * 30)
+    assert (before["pass@1_strict"], after["pass@1_strict"]) == (0.25, 0.75)
+    row = next(r for r in compare(before, after)["rows"] if r["key"] == "pass@1_strict")
+    assert row["label"] == "Sampled strict accuracy" and row["test"] == "paired bootstrap"
+    assert row["delta_pp"] == pytest.approx(50.0) and row["verdict"] == "significant"

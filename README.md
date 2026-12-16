@@ -2,7 +2,7 @@
 
 **A small, verified, modular implementation of Group Relative Policy Optimization (the RL algorithm behind DeepSeekMath and DeepSeek-R1), applied to verifiable financial reasoning on Qwen2.5-0.5B-Instruct.**
 
-![python](https://img.shields.io/badge/python-3.10%2B-blue) ![pytorch](https://img.shields.io/badge/pytorch-2.1%2B-ee4c2c) ![license](https://img.shields.io/badge/license-MIT-green) ![tests](https://img.shields.io/badge/tests-272-brightgreen)
+![python](https://img.shields.io/badge/python-3.10%2B-blue) ![pytorch](https://img.shields.io/badge/pytorch-2.1%2B-ee4c2c) ![license](https://img.shields.io/badge/license-MIT-green) ![tests](https://img.shields.io/badge/tests-283-brightgreen)
 
 No TRL and no wrappers: rollouts, rewards, group-relative advantages, the clipped surrogate, the KL penalty to a reference policy and the update are written out and tested. Tasks, reward components, advantage estimators, losses and model loaders are registered by name and chosen in a YAML file, so a new experiment changes one block of config and at most one function. It trains on a free Colab T4 in about 16 minutes.
 
@@ -113,7 +113,7 @@ src/grpo/
   cli.py            the `grpo` command
 tests/              CPU test suite (+ an optional Hugging Face integration test)
 docs/               ARCHITECTURE, METHOD, RESULTS, LESSONS, TECH_DEBT, LEARNING_NOTES
-notebooks/          quickstart_colab.ipynb; phase0_t4_diagnostics.ipynb; precision_t4.ipynb; noise_floor_t4.ipynb; batched_eval_t4.ipynb; archive/ (Run 6)
+notebooks/          quickstart_colab.ipynb; phase0_t4_diagnostics.ipynb; precision_t4.ipynb; noise_floor_t4.ipynb; batched_eval_t4.ipynb; sampled_eval_t4.ipynb; archive/ (Run 6)
 ```
 
 ### What each module does
@@ -174,7 +174,7 @@ Each run writes `<output_dir>/<name>/` (the name defaults to the config file's s
 
 Every stage is cached under a fingerprint of the settings that can change its output: re-running a config resumes, and changing a setting reruns exactly the stages it affects. Inside a stage, training saves a checkpoint every `training.checkpoint_every` steps and evaluation saves its progress every `evaluation.save_every` questions, so a run killed by a Colab disconnect resumes where it stopped (on CPU the result is bit-for-bit that of an uninterrupted run). Sampled generation on a GPU is not bitwise deterministic, so repeated runs are comparable rather than identical; greedy evaluation is deterministic.
 
-**Comparing runs.** The headline metric is strict accuracy: correct *and* in the `Answer: <number>` format. Lenient accuracy (with the parser fallback) is reported next to it, because the fallback let Run 6 earn correctness while format compliance collapsed. `base.yaml` evaluates 200 held-out questions, none of which repeats a training question; 60 questions detect a real 10-point difference only 31–58% of the time, 200 questions 88–100%. The summary table gives each run's paired McNemar p-value against the base model and the same p adjusted for the number of runs in the table (Holm), since five runs at p < 0.05 each have about a 23% chance that one looks significant by luck. `--seeds 1 2 3` (`make noise-floor`) repeats a config under three training seeds and reports the mean and spread of the change; a difference between configs smaller than that spread is not evidence, and with three seeds per config a real difference is detected reliably only at about three times the spread. The seeds share one base-model evaluation, because evaluation has its own seed (`evaluation.seed`).
+**Comparing runs.** The headline metric is strict accuracy: correct *and* in the `Answer: <number>` format. Lenient accuracy (with the parser fallback) is reported next to it, because the fallback let Run 6 earn correctness while format compliance collapsed. With pass@k samples (`evaluation.k`), the sampled strict accuracy (`pass@1_strict`) is reported too: the share of the policy's own samples that are strictly correct. `base.yaml` evaluates 200 held-out questions, none of which repeats a training question; 60 questions detect a real 10-point difference only 31–58% of the time, 200 questions 88–100%. The summary table gives each run's paired McNemar p-value against the base model and the same p adjusted for the number of runs in the table (Holm), since five runs at p < 0.05 each have about a 23% chance that one looks significant by luck. `--seeds 1 2 3` (`make noise-floor`) repeats a config under three training seeds and reports the mean and spread of the change; a difference between configs smaller than that spread is not evidence, and with three seeds per config a real difference is detected reliably only at about three times the spread. The seeds share one base-model evaluation, because evaluation has its own seed (`evaluation.seed`).
 
 ---
 
@@ -257,13 +257,13 @@ The same pattern covers tasks (`grpo.data.TASKS`), reward components (`grpo.rewa
 | the model commit read from the config only (null in transformers 5) | `test_model_commit_is_read_from_the_hugging_face_cache` |
 | dtypes counted by tensor, not by size | `test_dtypes_are_counted_by_size_not_by_tensor` |
 
-55 of 55 mutations make the suite fail (`make mutation` reruns the check; `test_every_mutation_still_applies` fails fast if a refactor retires one). The golden test (`test_update_matches_the_original_implementation`) additionally catches every mutation of the update itself, on both AVX-512 and generic CPU kernels.
+58 of 58 mutations make the suite fail (`make mutation` reruns the check; `test_every_mutation_still_applies` fails fast if a refactor retires one). The golden test (`test_update_matches_the_original_implementation`) additionally catches every mutation of the update itself, on both AVX-512 and generic CPU kernels.
 
 ---
 
 ## Known gaps
 
-Phase 0 has run on a T4 and reproduced Run 6 exactly, the precision check chose float32, and the noise floor is an sd of 2.8 pp of strict accuracy between seeds (docs/RESULTS.md). At that noise, three seeds per config detect only differences of about 8.5 pp, while 60 steps of training move accuracy by about 3 pp, so comparing `gated.yaml` with `base.yaml` first needs a more sensitive design: longer training, more seeds, or a less noisy measure. The first part is done: batched evaluation (13.6 → 5.7 minutes, identical answers). Next: a steadier measure (accuracy over several sampled answers per question), then held-out accuracy tracked during training. Method limitations that are deliberately unchanged (one question per update, std-normalised advantages, per-answer length normalisation) have extension points ready. Full list: [`docs/TECH_DEBT.md`](docs/TECH_DEBT.md). Lessons and falsified claims: [`docs/LESSONS.md`](docs/LESSONS.md).
+Phase 0 has run on a T4 and reproduced Run 6 exactly, the precision check chose float32, and the noise floor is an sd of 2.8 pp of strict accuracy between seeds (docs/RESULTS.md). At that noise, three seeds per config detect only differences of about 8.5 pp, while 60 steps of training move accuracy by about 3 pp, so comparing `gated.yaml` with `base.yaml` first needs a more sensitive design: longer training, more seeds, or a less noisy measure. The first part is done: batched evaluation (13.6 → 5.7 minutes, identical answers). The sampled strict accuracy (the share of the policy's own answers that are correct and well formatted, 8 samples per question) is built and waits for its T4 check, `notebooks/sampled_eval_t4.ipynb`, which re-scores the three noise-floor models. Then: held-out accuracy tracked during training. Method limitations that are deliberately unchanged (one question per update, std-normalised advantages, per-answer length normalisation) have extension points ready. Full list: [`docs/TECH_DEBT.md`](docs/TECH_DEBT.md). Lessons and falsified claims: [`docs/LESSONS.md`](docs/LESSONS.md).
 
 ---
 

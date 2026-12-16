@@ -69,6 +69,7 @@ def compare(before: dict, after: dict) -> dict:
         binary_row(f"{g} accuracy", f"acc_{g}", "correct", subset=g)
     binary_row("Format compliance", "format", "format")
     if k:
+        continuous_row("Sampled strict accuracy", "pass@1_strict", "pass_at_1_strict")
         continuous_row("pass@1 (sampled)", "pass@1", "pass_at_1")
         continuous_row(f"pass@{k} (sampled)", f"pass@{k}", "pass_at_k")
     continuous_row("Mean length (tokens)", "mean_len", "tokens", scale=1.0)

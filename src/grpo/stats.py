@@ -113,3 +113,64 @@ def answer_agreement(reference: Sequence[dict], records: Sequence[dict]) -> Dict
                 strict_reference=float(np.mean([r["correct_strict"] for r in reference])),
                 strict=float(np.mean([r["correct_strict"] for r in records])),
                 differing_questions=differ)
+
+
+METRICS = ("greedy_strict", "sampled_strict")
+
+
+def question_scores(records: Sequence[dict], metric: str,
+                    k: Optional[int] = None) -> Dict[int, float]:
+    """Each question's score, by question index.
+
+    ``greedy_strict``: 1 if the greedy answer is correct and in the required format.
+    ``sampled_strict``: the share of the question's first ``k`` sampled answers (all of
+    them by default) that are; questions without samples are left out.
+    """
+    if metric == "greedy_strict":
+        return {r["index"]: float(r["correct_strict"]) for r in records}
+    if metric != "sampled_strict":
+        raise ValueError(f"unknown metric {metric!r}; expected one of {METRICS}")
+    out = {}
+    for r in records:
+        if "samples_strict" in r:
+            draws = r["samples_strict"] if k is None else r["samples_strict"][:k]
+            if k is not None and len(draws) < k:
+                raise ValueError(f"question {r['index']} has {len(draws)} samples, not {k}")
+            out[r["index"]] = float(np.mean(draws))
+    return out
+
+
+def paired_change(before: Sequence[dict], after: Sequence[dict], metric: str,
+                  k: Optional[int] = None) -> Dict[str, float]:
+    """The change ``after - before`` on the questions both evaluations scored: its mean,
+    its standard error (sd of the per-question changes / sqrt(n)), z = mean / se, and n.
+    The standard error is the measurement noise of one comparison: how much the change
+    would move if other questions had been drawn."""
+    b, a = question_scores(before, metric, k), question_scores(after, metric, k)
+    common = sorted(set(b) & set(a))
+    if len(common) < 2:
+        raise ValueError("fewer than 2 questions scored by both evaluations")
+    d = np.array([a[i] - b[i] for i in common])
+    se = float(d.std(ddof=1) / np.sqrt(len(d)))
+    mean = float(d.mean())
+    return dict(mean=mean, se=se, z=mean / se if se > 0 else float("nan"), n=len(d))
+
+
+def stability(base: Sequence[dict], runs: Sequence[Sequence[dict]], metric: str,
+              k: Optional[int] = None) -> Dict[str, object]:
+    """How steadily a metric measures training, from several runs (seeds) of one config
+    against their shared base-model evaluation.
+
+    Per run: ``paired_change``. Across runs: the mean change, the sd of the changes
+    (seed noise plus measurement noise), and ``signal_to_noise`` = mean / sd, the
+    number that decides how many seeds a comparison needs (higher is better). Also the
+    mean within-run z: how clearly one run's change stands out of its measurement noise.
+    """
+    per_run = [paired_change(base, r, metric, k) for r in runs]
+    changes = [p["mean"] for p in per_run]
+    sd = float(np.std(changes, ddof=1)) if len(changes) > 1 else float("nan")
+    mean = float(np.mean(changes))
+    return dict(metric=metric, k=k, runs=per_run, mean_change=mean, sd_change=sd,
+                signal_to_noise=mean / sd if sd and sd > 0 else float("nan"),
+                mean_z=float(np.mean([p["z"] for p in per_run])),
+                mean_se=float(np.mean([p["se"] for p in per_run])))
