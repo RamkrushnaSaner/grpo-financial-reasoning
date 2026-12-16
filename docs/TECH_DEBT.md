@@ -82,9 +82,11 @@ against 6 in the first 15. Differences in `gain` between runs are still fair
 **C3. Memory and speed.** Gradient checkpointing is off (it conflicts with
 adapter swapping) and sequences are scored one at a time; generation is most of
 the wall-clock. Fine for 0.5B on a T4; a larger model needs a different
-reference-policy mechanism. Held-out greedy answers can be batched
-(`evaluation.batch_size`, 2026-12-15); training still generates one question's
-group per call (roadmap step 2).
+reference-policy mechanism. Held-out greedy answers are batched
+(`evaluation.batch_size: 64` in `base.yaml`; on a T4, identical answers and
+8.0 → 0.4 min). pass@k sampling still runs one question per call (about 5.3 of
+the evaluation's 5.7 minutes), and training generates one question's group per
+call (roadmap step 2).
 
 **C4. The adapter is a raw tensor file** (`adapter.pt`), loadable by
 `Policy.load_adapter` only. Using it elsewhere needs a conversion to a peft
@@ -113,6 +115,7 @@ numbers; its provenance note lists them.
 | No way to measure seed noise | `grpo sweep ... --seeds` and `make noise-floor`: mean, sd and range across seeds; seeds share one baseline via `evaluation.seed` |
 | The noise floor had not been measured (A2 before 2026-12-15) | `notebooks/noise_floor_t4.ipynb` on a T4: sd 2.75 pp of strict accuracy across seeds 1–3 of `base.yaml` in float32; what that implies is the new A2 |
 | The base-model evaluation cache ignored `model.dtype`: float32, float16 and bfloat16 shared one baseline (found in the 2026-12-15 review; no reported result affected) | `model.dtype` is in `EVAL_KEYS`, left out of the hash at `auto` so older caches stay valid; tested in `test_evaluation.py` and end to end in `test_cli.py`, and a mutation |
+| The held-out evaluation answered one question per `generate` call: 13.6 min for the base model on a T4, longer than training | `evaluation.batch_size` (left-padded batches; 64 in `base.yaml`): on a T4 all 200 answers identical to one at a time at every size tried, greedy part 8.0 → 0.4 min, full evaluation 5.7 min (docs/RESULTS.md) |
 | The format bonus was paid for the tag alone ("The Answer: is 7 then 8"), from which the strict parser reads no answer | `task.strict_format`: the format reward and metric need an `Answer: <number>` the strict parser reads, so they agree with `correct_gated` and strict accuracy |
 | The parser read "Answer: 1,234.50" as 1, and an answer with a Unicode minus ("−5.2") or a minus before the dollar sign ("-$5.2") as positive | thousands separators, U+2212 and similar minus signs, and "-$" are read correctly; `task.legacy_parser` keeps Run 6's parser |
 | The weight precision was not chosen; the 4-bit model kept bfloat16 parts a T4 cannot run natively | `grpo precision` on a T4: float32 was the fastest and exact, 4-bit the slowest and matched float32's greedy answer on 1 of 20 questions; `base.yaml` uses float32, pinned to commit 7ae5576 |

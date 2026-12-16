@@ -34,6 +34,7 @@ RUN6_DIFFERENCES = {("task", "version"): (2, 1),
                     ("task", "legacy_parser"): (False, True),
                     ("evaluation", "n"): (200, 60),
                     ("evaluation", "k_questions"): (60, 0),
+                    ("evaluation", "batch_size"): (64, 1),
                     ("evaluation", "decoding"): ("on-policy", "legacy")}
 
 

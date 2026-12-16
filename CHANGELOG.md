@@ -58,10 +58,17 @@ settings.
   each answer ends at its own first stop token. Batches are fixed blocks counted
   from question 0 and progress is saved only at their ends, so a resumed
   evaluation batches exactly as an uninterrupted one. pass@k sampling stays per
-  question and in order, so it draws the same random numbers. At 1 (the default,
-  and `base.yaml` until the T4 check) the evaluation and its cache key are
-  exactly as before. Before, the 200 questions were answered one per call: 13.6
-  minutes for the base model on a T4, longer than training.
+  question and in order, so it draws the same random numbers. At 1 (the default)
+  the evaluation and its cache key are exactly as before. Before, the 200
+  questions were answered one per call: 13.6 minutes for the base model on a T4,
+  longer than training.
+- `base.yaml` evaluates in batches of 64. On a T4, batches of 8, 16, 32 and 64
+  all gave the 200 one-at-a-time answers exactly (docs/RESULTS.md). The greedy
+  part went from 8.0 to 0.4 minutes, and the full evaluation from 13.6 to 5.7
+  (the rest is pass@k sampling, still one question per call). `run6.yaml` keeps
+  one at a time. Batching is refused with a repetition penalty (including one
+  inherited from the model's defaults), because the penalty would count a
+  batch's padding as generated text, and Qwen's pad token is also a stop token.
 - `grpo evaluate CONFIG [--run-dir DIR] [--out FILE]` evaluates the base model
   or a saved adapter under the config's evaluation settings (cached by the
   settings and the adapter's hash; resumable), so saved adapters can be

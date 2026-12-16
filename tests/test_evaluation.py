@@ -445,6 +445,19 @@ def test_batch_size_is_validated_and_part_of_the_evaluation_fingerprint(cfg):
     assert len(labels) == 3
 
 
+def test_batching_is_refused_with_a_repetition_penalty(cfg):
+    """A repetition penalty counts every token of the row, the left padding included,
+    so batched answers could differ from one-at-a-time ones; batching needs it off."""
+    from grpo.config import ConfigError, load_config
+    for penalty in ({"evaluation.decoding.repetition_penalty": 1.1},
+                    {"evaluation.decoding.inherit_model_defaults": True}):
+        with pytest.raises(ConfigError, match="repetition"):
+            cfg.with_overrides({"evaluation.batch_size": 8, **penalty})
+        cfg.with_overrides({"evaluation.batch_size": 1, **penalty})     # one at a time: fine
+    assert load_config("configs/base.yaml").evaluation.batch_size == 64
+    assert load_config("configs/run6.yaml").evaluation.batch_size == 1
+
+
 def test_evaluation_progress_from_other_settings_is_not_resumed(tmp_path, monkeypatch, cfg):
     from grpo.testing import tiny_policy
     c, task, policy = _resume_cfg(cfg), FinancialTask(version=1), tiny_policy()
