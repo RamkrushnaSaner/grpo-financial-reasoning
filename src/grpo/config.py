@@ -226,11 +226,23 @@ class EvaluationConfig:
                                       # Greedy answers are the same up to float rounding (a
                                       # near-tie can flip); samples are another draw. Part of
                                       # the evaluation's fingerprint
+    curve_every: int = 0              # held-out mini-test every N training steps, plus before
+                                      # step 1 and after the last: the progress chart in
+                                      # train.json ("curve"). 0 = off. Training is identical
+                                      # either way (the mini-test's random numbers are isolated)
+    curve_n: int = 64                 # questions per mini-test: the first curve_n held out
+    curve_k: int = 4                  # samples per question in a mini-test (0: greedy only)
 
     def __post_init__(self) -> None:
         _require(self.n >= 1, "evaluation.n must be >= 1")
         _require(self.save_every >= 0, "evaluation.save_every must be >= 0")
         _require(self.batch_size >= 1, "evaluation.batch_size must be >= 1")
+        _require(self.curve_every >= 0, "evaluation.curve_every must be >= 0 (0 = off)")
+        _require(self.curve_n >= 1, "evaluation.curve_n must be >= 1")
+        _require(not self.curve_every or self.curve_n <= self.n,
+                 "evaluation.curve_n must be <= evaluation.n with the progress chart on: the "
+                 "mini-test uses the first curve_n held-out questions")
+        _require(self.curve_k >= 0, "evaluation.curve_k must be >= 0")
         # Hugging Face applies a repetition penalty to every token in the row, the left
         # padding included, and Qwen's pad token is also a stop token: batched answers
         # could then differ from one-at-a-time answers. inherit_model_defaults brings in

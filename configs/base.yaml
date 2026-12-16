@@ -118,3 +118,9 @@ evaluation:
                               # at a time. On a T4 (notebooks/batched_eval_t4.ipynb,
                               # 2026-12-16) batches of 8-64 gave all 200 answers identical to
                               # one at a time; 64 cut the greedy part from 8.0 to 0.4 min
+  curve_every: 0              # progress chart: a held-out mini-test every N training steps
+                              # (plus before step 1 and after the last), stored in train.json
+                              # and plotted in curve.png. 0 = off; training is identical
+                              # either way. notebooks/learning_curve_t4.ipynb uses 10
+  curve_n: 64                 # questions per mini-test (the first held-out ones)
+  curve_k: 4                  # samples per question in a mini-test

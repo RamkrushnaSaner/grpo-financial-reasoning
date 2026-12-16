@@ -43,6 +43,7 @@ from .evaluation import (
     evaluate,
     format_comparison,
     plot_before_after,
+    plot_curve,
     plot_training,
     render_report,
     run_probes,
@@ -295,6 +296,8 @@ def run_pipeline(cfg: Config, *, config_path: Optional[str] = None, probes: Opti
     save_json(comp, run_dir / "comparison.json")
     say("\n" + comparison_text)
     plot_training(train_result["history"], str(run_dir / "curves.png"), cfg.algorithm.group_size)
+    if train_result.get("curve"):
+        plot_curve(train_result["curve"], str(run_dir / "curve.png"))
     plot_before_after(before, after, str(run_dir / "before_after.png"),
                       f"Before vs after {cfg.training.steps} GRPO steps (n={after['n']})")
 

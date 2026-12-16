@@ -89,6 +89,18 @@ def test_evaluate_without_an_adapter_stops_before_loading(tmp_path):
               "--out", str(tmp_path / "x.json")])
 
 
+def test_run_with_the_progress_chart_plots_and_reports_it(tmp_path):
+    out = _run(tmp_path, "--no-probes", "--set", "evaluation.curve_every=1",
+               "--set", "evaluation.curve_n=2", "--set", "evaluation.curve_k=2")
+    run = out / "cpu_smoke"
+    curve = json.loads((run / "train.json").read_text())["curve"]
+    steps = json.loads((run / "train.json").read_text())["config"]["training"]["steps"]
+    assert [p["step"] for p in curve] == list(range(steps + 1))
+    assert (run / "curve.png").stat().st_size > 0
+    report = (run / "report.md").read_text()
+    assert "## Progress during training" in report and "| 0 |" in report
+
+
 def test_each_precision_measures_its_own_baseline(tmp_path):
     """Two runs that differ only in model.dtype must not share a base-model evaluation."""
     out = _run(tmp_path, "--no-probes")

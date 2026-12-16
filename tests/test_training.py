@@ -318,3 +318,100 @@ def test_checkpoint_cadence_never_changes_a_fingerprint(tmp_path):
 def test_no_checkpoints_when_disabled(tmp_path, monkeypatch):
     run_dir = _interrupted_run(tmp_path, monkeypatch, _ckpt_cfg(tmp_path, checkpoint_every=0))
     assert not list(run_dir.glob("checkpoint*"))
+
+
+# ---------------------------------------------------------------- progress chart
+class _StrictByLength(FinancialTask):
+    """Strict-correct when the answer's length is a multiple of 3, so the progress
+    chart's numbers vary with what the policy generates (the tiny model is never
+    really right)."""
+
+    def is_correct_strict(self, text, sample):
+        return len(text) % 3 == 0
+
+
+CURVE_TASK = _StrictByLength(version=1)
+
+
+def _curve_cfg(tmp_path, **evaluation):
+    return tiny_config(tmp_path, training=dict(steps=8, window=4, checkpoint_every=3, lr=0.05),
+                       evaluation={**dict(n=6, k=3, curve_every=3, curve_n=4, curve_k=3),
+                                   **evaluation})
+
+
+def _points(curve):
+    return [{k: v for k, v in p.items() if k != "seconds"} for p in curve]
+
+
+def test_progress_chart_does_not_change_training(tmp_path):
+    """The mini-tests draw random numbers (k samples per question), but the RNG state is
+    restored after each, so training is bit-for-bit the run without the chart."""
+    off, on = _curve_cfg(tmp_path, curve_every=0), _curve_cfg(tmp_path)
+    p_off, p_on = tiny_policy(), tiny_policy()
+    r_off = train(p_off, CURVE_TASK, off, tmp_path / "off", log=lambda *a: None)
+    r_on = train(p_on, CURVE_TASK, on, tmp_path / "on", log=lambda *a: None)
+    for k, v in p_off.snapshot().items():
+        assert torch.equal(p_on.snapshot()[k], v), k
+    assert _same(r_on["history"], r_off["history"]) and r_on["samples"] == r_off["samples"]
+    assert read_metrics(tmp_path / "on" / "metrics.jsonl") == \
+        read_metrics(tmp_path / "off" / "metrics.jsonl")
+    assert "curve" not in r_off
+    assert [p["step"] for p in r_on["curve"]] == [0, 3, 6, 8]       # before, every 3, last
+    assert all(p["n"] == 4 and p["k"] == 3 and p["sampled_strict"] is not None
+               for p in r_on["curve"])
+    assert len({p["sampled_strict"] for p in r_on["curve"]}) > 1      # it measures something
+
+
+def test_progress_chart_first_and_last_points_are_full_evaluations(tmp_path):
+    """Step 0 is the base model and the last point the trained one, each exactly as a
+    separate evaluation of the same questions with the same settings."""
+    from grpo.evaluation import evaluate
+    cfg = _curve_cfg(tmp_path)
+    policy = tiny_policy()
+    first = evaluate(policy, CURVE_TASK, cfg, n=4, k=3, show=0, log=lambda *a: None)
+    result = train(policy, CURVE_TASK, cfg, tmp_path / "run", log=lambda *a: None)
+    last = evaluate(policy, CURVE_TASK, cfg, n=4, k=3, show=0, log=lambda *a: None)
+    assert (first["pass@1_strict"], first["mean_len"]) != (last["pass@1_strict"], last["mean_len"])
+    for point, ev in ((result["curve"][0], first), (result["curve"][-1], last)):
+        assert (point["greedy_strict"], point["sampled_strict"], point["format"],
+                point["mean_len"]) == (ev["acc_strict"], ev["pass@1_strict"], ev["format"],
+                                       ev["mean_len"])
+
+
+def test_interrupted_training_resumes_its_progress_chart(tmp_path, monkeypatch):
+    """Killed after 7 of 8 steps: the checkpoint after step 6 holds the points for steps
+    0, 3 and 6, so the resumed run ends with the chart and the training of an
+    uninterrupted one."""
+    import grpo.training as training
+    cfg = _curve_cfg(tmp_path)
+    run_dir = tmp_path / "run"
+    monkeypatch.setattr(training, "grpo_step", _dies_after(7))
+    with pytest.raises(_Disconnect):
+        train(tiny_policy(), CURVE_TASK, cfg, run_dir, log=lambda *a: None)
+    monkeypatch.undo()
+    logs, policy = [], tiny_policy()
+    result = train(policy, CURVE_TASK, cfg, run_dir, log=logs.append)
+    assert any("resumed from the checkpoint after step 6/8" in m for m in logs)
+    ref_policy = tiny_policy()
+    ref = train(ref_policy, CURVE_TASK, cfg, tmp_path / "ref", log=lambda *a: None)
+    for k, v in ref_policy.snapshot().items():
+        assert torch.equal(policy.snapshot()[k], v), k
+    assert _same(result["history"], ref["history"])
+    assert _points(result["curve"]) == _points(ref["curve"])
+    assert [p["step"] for p in result["curve"]] == [0, 3, 6, 8]
+
+
+def test_progress_chart_settings_key_the_training_cache_only_when_on(tmp_path):
+    from grpo.config import ConfigError, fingerprint_of
+    from grpo.training import TRAINING_SECTIONS, training_fingerprint
+    off = _curve_cfg(tmp_path, curve_every=0)
+    assert training_fingerprint(off) == fingerprint_of(off, TRAINING_SECTIONS)   # as before
+    assert training_fingerprint(off.with_overrides({"evaluation.curve_n": 2})) == \
+        training_fingerprint(off)
+    on = _curve_cfg(tmp_path)
+    assert training_fingerprint(on) != training_fingerprint(off)
+    assert training_fingerprint(on.with_overrides({"evaluation.curve_n": 2})) != \
+        training_fingerprint(on)
+    with pytest.raises(ConfigError, match="curve_n"):
+        on.with_overrides({"evaluation.curve_n": 7})                # more than evaluation.n
+    off.with_overrides({"evaluation.curve_n": 7})                   # chart off: not checked

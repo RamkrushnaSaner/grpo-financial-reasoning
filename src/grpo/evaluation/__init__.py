@@ -4,12 +4,14 @@ from .heldout import evaluate, summarize_records
 from .probes import ask_both, render_ab, run_probes, summarize_probes
 from .report import (
     compare,
+    curve_table,
     format_comparison,
     plot_before_after,
+    plot_curve,
     plot_training,
     render_report,
 )
 
-__all__ = ["ask_both", "compare", "evaluate", "format_comparison", "plot_before_after",
-           "plot_training", "render_ab", "render_report", "run_probes", "summarize_probes",
-           "summarize_records"]
+__all__ = ["ask_both", "compare", "curve_table", "evaluate", "format_comparison",
+           "plot_before_after", "plot_curve", "plot_training", "render_ab", "render_report",
+           "run_probes", "summarize_probes", "summarize_records"]

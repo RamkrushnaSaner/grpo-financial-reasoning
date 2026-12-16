@@ -32,6 +32,7 @@ import torch
 
 from .algorithm import StepResult, build_prompt_ids, grpo_step
 from .config import fingerprint_of
+from .evaluation.heldout import evaluate
 from .rewards import CompositeReward, build_reward, partial_mass
 from .stats import pass_at_k, window_mean
 from .tracking import MetricsWriter, get_logger
@@ -47,7 +48,16 @@ FIRST_UPDATE_KL_TOL = 1e-4
 
 
 def training_fingerprint(cfg) -> str:
-    return fingerprint_of(cfg, TRAINING_SECTIONS)
+    """The settings that change training's outputs. With the progress chart on
+    (``evaluation.curve_every`` > 0), also everything that changes the chart, which is
+    stored with the training result; with it off, the fingerprint is as before."""
+    ev = cfg.evaluation
+    extra = None
+    if ev.curve_every:
+        d = cfg.to_dict()["evaluation"]
+        extra = dict(curve={k: d[k] for k in ("curve_every", "curve_n", "curve_k", "seed",
+                                              "batch_size", "decoding")})
+    return fingerprint_of(cfg, TRAINING_SECTIONS, extra=extra)
 
 
 CHECKPOINTS = ("checkpoint.pt", "checkpoint.prev.pt")      # newest first
@@ -180,6 +190,8 @@ def train(policy, task, cfg, run_dir, log=None) -> dict:
 
     hist, samples = defaultdict(list), {}
     records: List[dict] = []
+    curve: List[dict] = []
+    curve_every = cfg.evaluation.curve_every
     n_updates, start, minutes_before = 0, 0, 0.0
     ckpt = load_checkpoint(run_dir, fp, log) if every else None
     if ckpt is not None:
@@ -188,6 +200,7 @@ def train(policy, task, cfg, run_dir, log=None) -> dict:
         reward.failures.update(ckpt["failures"])
         hist = defaultdict(list, {k: list(v) for k, v in ckpt["hist"].items()})
         samples, records = dict(ckpt["samples"]), list(ckpt["records"])
+        curve = list(ckpt.get("curve", []))
         n_updates, start, minutes_before = ckpt["n_updates"], ckpt["step"], ckpt["minutes"]
         set_rng_state(ckpt["rng"])
         log(f"resumed from the checkpoint after step {start}/{steps} "
@@ -196,6 +209,25 @@ def train(policy, task, cfg, run_dir, log=None) -> dict:
         remove_checkpoints(run_dir)
     metrics = MetricsWriter(run_dir / "metrics.jsonl", records)
 
+    def curve_point(steps_done: int) -> None:
+        """A held-out mini-test of the current policy. Its random numbers are isolated
+        (the RNG state is restored afterwards), so training draws exactly what it would
+        have drawn without it."""
+        state, t = rng_state(), time.time()
+        ev = evaluate(policy, task, cfg, n=cfg.evaluation.curve_n, k=cfg.evaluation.curve_k,
+                      show=0, log=lambda *a: None)
+        set_rng_state(state)
+        point = dict(step=steps_done, greedy_strict=ev["acc_strict"],
+                     sampled_strict=ev.get("pass@1_strict"), format=ev["format"],
+                     mean_len=ev["mean_len"], n=ev["n"], k=ev["k"], seconds=time.time() - t)
+        curve.append(point)
+        sampled = "" if point["sampled_strict"] is None else \
+            f"sampled strict {point['sampled_strict']:.1%} | "
+        log(f"  held-out after step {steps_done}: {sampled}greedy strict "
+            f"{point['greedy_strict']:.1%} ({point['n']} questions, {point['seconds']:.0f}s)")
+
+    if curve_every and start == 0:
+        curve_point(0)
     t0 = time.time()
     for step, qi in enumerate(task.schedule(steps, cfg.training.schedule_seed)):
         if step < start:
@@ -243,12 +275,15 @@ def train(policy, task, cfg, run_dir, log=None) -> dict:
                 f"KL {np.mean(hist['kl'][s]):.4f} | clip {np.mean(hist['clip_frac'][s]):.4f} | "
                 f"|rho-1| {np.max(hist['ratio_dev'][s]):.1e} | "
                 f"{minutes_before + (time.time() - t0) / 60:.1f}m")
+        if curve_every and ((step + 1) % curve_every == 0 or step + 1 == steps):
+            curve_point(step + 1)
         if every and (step + 1) % every == 0 and step + 1 < steps:
             save_checkpoint(run_dir, dict(
                 fingerprint=fp, step=step + 1,
                 adapter={k: v.cpu() for k, v in policy.snapshot().items()},
                 optimizer=optimizer.state_dict(), rng=rng_state(),
                 hist=_plain(dict(hist)), samples=dict(samples), records=_plain(records),
+                curve=_plain(curve),
                 n_updates=n_updates, failures=dict(reward.failures),
                 minutes=minutes_before + (time.time() - t0) / 60))
             log(f"  checkpoint saved after step {step + 1}/{steps}")
@@ -262,6 +297,8 @@ def train(policy, task, cfg, run_dir, log=None) -> dict:
     result = dict(fingerprint=fp, config=cfg.to_dict(), minutes=minutes, samples=samples,
                   failures=reward.failures, summary=summarize_history(hist, w),
                   history={k: list(v) for k, v in hist.items()})
+    if curve_every:
+        result["curve"] = curve
     save_json_atomic(result, result_path)          # written last: its presence means "finished"
     remove_checkpoints(run_dir)
     return result
