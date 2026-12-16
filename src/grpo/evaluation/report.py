@@ -235,6 +235,44 @@ def plot_before_after(before: dict, after: dict, path: str, title: str) -> None:
 
 
 # ------------------------------------------------------------------ report
+def plot_curve(curve: List[dict], path: str) -> None:
+    """The progress chart: held-out sampled and greedy strict accuracy after each
+    mini-test (step 0 is the base model)."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    steps = [p["step"] for p in curve]
+    fig, ax = plt.subplots(figsize=(7, 4))
+    if all(p.get("sampled_strict") is not None for p in curve):
+        ax.plot(steps, [100 * p["sampled_strict"] for p in curve], "o-", color="#c0392b",
+                label="sampled strict (primary)")
+    ax.plot(steps, [100 * p["greedy_strict"] for p in curve], "s--", color="#7f8c8d",
+            label="greedy strict")
+    ax.set_xlabel("training step")
+    ax.set_ylabel(f"held-out accuracy, first {curve[0]['n']} questions (%)")
+    ax.set_title("Progress during training")
+    ax.grid(alpha=0.3)
+    ax.legend()
+    fig.tight_layout()
+    fig.savefig(path, dpi=120)
+    plt.close(fig)
+
+
+def curve_table(curve: List[dict]) -> List[str]:
+    """Markdown rows of the progress chart, for report.md."""
+    k = curve[0].get("k") or 0
+    lines = [f"Held-out mini-test after each block of steps: the first {curve[0]['n']} "
+             f"questions" + (f", {k} samples each" if k else "") + ".", "",
+             "| step | sampled strict | greedy strict | format | mean length |",
+             "|---|---|---|---|---|"]
+    for p in curve:
+        s = "n/a" if p.get("sampled_strict") is None else f"{p['sampled_strict']:.1%}"
+        lines.append(f"| {p['step']} | {s} | {p['greedy_strict']:.1%} | {p['format']:.1%} | "
+                     f"{p['mean_len']:.0f} |")
+    return lines
+
+
 def render_report(*, name: str, config_path: Optional[str], fingerprint: str, validation: dict,
                   reference: Optional[dict], train: dict, comparison: str,
                   probes: Optional[str]) -> str:
@@ -260,8 +298,11 @@ def render_report(*, name: str, config_path: Optional[str], fingerprint: str, va
               f"- clip fraction {s['clip_frac_mean']:.4f}; max |rho-1| at the first inner epoch "
               f"{s['ratio_dev_max']:.2e}",
               "- training windows contain different questions, so window-to-window changes mix "
-              "learning with question difficulty; only the held-out comparison is paired.",
-              "", "## Before vs after", "", "```", comparison, "```"]
+              "learning with question difficulty; only the held-out comparison is paired."]
+    if train.get("curve"):
+        lines += ["", "## Progress during training", "", *curve_table(train["curve"]), "",
+                  "![progress](curve.png)"]
+    lines += ["", "## Before vs after", "", "```", comparison, "```"]
     if probes:
         lines += ["", "## Question-level probe", "", "```", probes, "```"]
     return "\n".join(lines) + "\n"

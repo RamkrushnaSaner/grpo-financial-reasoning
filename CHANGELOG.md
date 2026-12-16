@@ -109,6 +109,15 @@ settings.
 - Correction: the noise-floor write-up said 60 steps "barely move the policy"
   from a KL of 0.02–0.03. That KL is per token (about 1.2 nats per answer),
   and the sampled strict accuracy doubled; only greedy accuracy barely moved.
+- The progress chart (roadmap step 1c): with `evaluation.curve_every: N`,
+  training takes a held-out mini-test before step 1, every N steps and after
+  the last (the first `curve_n` = 64 questions, `curve_k` = 4 samples each), and
+  stores the sampled and greedy strict accuracy in `train.json` (`curve`),
+  `report.md` and `curve.png`. The mini-test's random numbers are set aside and
+  restored, so training is bit-for-bit the run without it (tested); the points
+  are kept in the checkpoints, so a resumed run continues the chart. The chart's
+  settings key the training cache only when it is on. Off in `base.yaml` until
+  `notebooks/learning_curve_t4.ipynb` (120 steps, a mini-test every 10) has run.
 - `notebooks/batched_eval_t4.ipynb` checks batching on a T4 (~30 min): the 200
   questions one at a time, then in batches of 8, 16, 32 and 64, answer by
   answer against it (`grpo.stats.answer_agreement`), and the full `base.yaml`

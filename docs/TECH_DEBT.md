@@ -61,8 +61,10 @@ number). Matters only if the task should include unanswerable questions.
 
 ## C. Measurement and engineering
 
-**C1. No held-out monitoring during training**, so no early stopping or
-checkpoint selection; the adapter evaluated is always the last one.
+**C1. No early stopping or checkpoint selection**: the adapter evaluated is
+always the last one. Held-out progress during training can now be watched
+(`evaluation.curve_every`, the progress chart, 2026-12-16), but nothing acts on
+it yet.
 
 **C2. Training telemetry is confounded by question difficulty**: one question
 per step means window-to-window changes in training accuracy mix learning with
