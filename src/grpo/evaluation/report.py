@@ -2,9 +2,10 @@
 
 Both models answer the SAME held-out questions, so every comparison is paired:
 yes/no outcomes (correct, format) use the exact McNemar test on the questions
-whose outcome changed; per-question numbers (pass@k, length) use a paired
-bootstrap interval. Results saved without per-question records (older runs)
-are reported as deltas only, marked "untested".
+whose outcome changed; the sampled strict accuracy (the primary metric when
+samples were drawn) uses a paired z-test over questions; other per-question
+numbers (pass@k, length) use a paired bootstrap interval. Results saved without
+per-question records (older runs) are reported as deltas only, marked "untested".
 """
 from __future__ import annotations
 
@@ -12,7 +13,7 @@ from typing import Dict, List, Optional
 
 import numpy as np
 
-from ..stats import paired_binary, paired_bootstrap_ci, standard_error_pp
+from ..stats import paired_binary, paired_bootstrap_ci, paired_mean_test, standard_error_pp
 
 ALPHA = 0.05
 
@@ -63,25 +64,55 @@ def compare(before: dict, after: dict) -> dict:
             row.update(test="none", verdict="untested (no per-question records)")
         rows.append(row)
 
-    binary_row("Strict accuracy (primary)", "acc_strict", "correct_strict")
+    def sampled_row():
+        b, a = before.get("pass@1_strict"), after.get("pass@1_strict")
+        if b is None or a is None:
+            return
+        idx = [i for i in common if "pass_at_1_strict" in rb[i] and "pass_at_1_strict" in ra[i]]
+        row = dict(label="Sampled strict accuracy (primary)", key="pass@1_strict", before=b,
+                   after=a, delta_pp=(a - b) * 100, n=len(idx) if idx else after.get("n_sampled"))
+        if paired and len(idx) > 1:
+            t = paired_mean_test([rb[i]["pass_at_1_strict"] for i in idx],
+                                 [ra[i]["pass_at_1_strict"] for i in idx])
+            row.update(test="paired z", p_value=t["p_value"], ci_low=t["ci_low"] * 100,
+                       ci_high=t["ci_high"] * 100,
+                       verdict="significant" if t["p_value"] < ALPHA else "not significant")
+        else:
+            row.update(test="none", verdict="untested (no per-question records)")
+        rows.append(row)
+
+    if k:
+        sampled_row()
+    primary_greedy = not any(r["key"] == "pass@1_strict" for r in rows)
+    binary_row("Greedy strict accuracy" + (" (primary)" if primary_greedy else ""),
+               "acc_strict", "correct_strict")
     binary_row("Lenient accuracy", "acc_overall", "correct")
     for g in groups:
         binary_row(f"{g} accuracy", f"acc_{g}", "correct", subset=g)
     binary_row("Format compliance", "format", "format")
     if k:
-        continuous_row("Sampled strict accuracy", "pass@1_strict", "pass_at_1_strict")
-        continuous_row("pass@1 (sampled)", "pass@1", "pass_at_1")
+        continuous_row("pass@1 (sampled, lenient)", "pass@1", "pass_at_1")
         continuous_row(f"pass@{k} (sampled)", f"pass@{k}", "pass_at_k")
     continuous_row("Mean length (tokens)", "mean_len", "tokens", scale=1.0)
 
-    acc = next((r for r in rows if r["key"] == "acc_strict"), None) or \
-        next((r for r in rows if r["key"] == "acc_overall"), None)
-    what = "strict accuracy" if acc is not None and acc["key"] == "acc_strict" else "accuracy"
+    acc = next((r for r in rows if r["key"] == "pass@1_strict" and r["test"] != "none"), None) \
+        or next((r for r in rows if r["key"] == "acc_strict"), None) \
+        or next((r for r in rows if r["key"] == "acc_overall"), None)
+    what = {"pass@1_strict": "sampled strict accuracy", "acc_strict": "strict accuracy"}.get(
+        acc["key"] if acc is not None else "", "accuracy")
     if acc is None:
         verdict = "No accuracy to compare."
     elif acc["test"] == "none":
         verdict = (f"{what.capitalize()} changed {acc['delta_pp']:+.1f} pp; significance not "
                    "computed (per-question records missing).")
+    elif acc["key"] == "pass@1_strict":
+        direction = "improved" if acc["delta_pp"] > 0 else "reduced"
+        verdict = ((f"GRPO {direction} {what} by {acc['delta_pp']:+.1f} pp"
+                    if acc["p_value"] < ALPHA else
+                    f"No significant {what} change ({acc['delta_pp']:+.1f} pp")
+                   + f" (paired z-test over {acc['n']} questions, p = {acc['p_value']:.2g}; "
+                     f"95% CI {acc['ci_low']:+.1f} to {acc['ci_high']:+.1f} pp)"
+                   + (". Single seed." if acc["p_value"] < ALPHA else ")."))
     elif acc["p_value"] < ALPHA:
         direction = "improved" if acc["delta_pp"] > 0 else "reduced"
         verdict = (f"GRPO {direction} {what} by {acc['delta_pp']:+.1f} pp "
@@ -98,7 +129,7 @@ def compare(before: dict, after: dict) -> dict:
 
 def format_comparison(comp: dict, W: int = 92) -> str:
     n = comp["n"] or 0
-    L = ["=" * W, " BEFORE vs AFTER -- same questions, prompt and greedy decoding", "=" * W,
+    L = ["=" * W, " BEFORE vs AFTER -- same questions and prompts", "=" * W,
          f" n={n} held out | paired tests: {'yes' if comp['paired'] else 'NO (records missing)'}"
          f" | rough precision of one proportion: +/-{standard_error_pp(max(n, 1)):.1f} pp", "",
          f" {'metric':<27}{'BEFORE':>9}{'AFTER':>9}{'CHANGE':>11}{'n':>5}  test / verdict",
@@ -110,6 +141,9 @@ def format_comparison(comp: dict, W: int = 92) -> str:
             b, a, d = f"{r['before']:.1%}", f"{r['after']:.1%}", f"{r['delta_pp']:+.1f} pp"
         if r["test"] == "McNemar":
             t = f"McNemar p={r['p_value']:.2g} (+{r['better']}/-{r['worse']}) {r['verdict']}"
+        elif r["test"] == "paired z":
+            t = (f"p={r['p_value']:.2g}, 95% CI [{r['ci_low']:+.1f}, {r['ci_high']:+.1f}] "
+                 f"{r['verdict']}")
         elif r["test"] == "paired bootstrap":
             t = f"95% CI [{r['ci_low']:+.1f}, {r['ci_high']:+.1f}] {r['verdict']}"
         else:
@@ -126,7 +160,11 @@ def format_comparison(comp: dict, W: int = 92) -> str:
         L.append(f" WARNING: format compliance fell {fmt['delta_pp']:+.1f} pp. A parser fallback "
                  "may be letting correctness fire without the output contract; see the "
                  "correct_gated reward component.")
-    L.append(" PRIMARY METRIC: strict accuracy (correct AND in the Answer: <number> contract).")
+    sampled = any(r["key"] == "pass@1_strict" for r in comp["rows"])
+    L.append(" PRIMARY METRIC: " + (
+        "sampled strict accuracy: the share of the policy's own samples that are correct AND "
+        "in the Answer: <number> contract." if sampled else
+        "strict accuracy (correct AND in the Answer: <number> contract)."))
     L.append(" SCOPE: in-distribution held-out questions, one seed. Not a general-reasoning claim.")
     return "\n".join(L)
 

@@ -18,6 +18,7 @@ Every number here comes from an executed run. Runs used **different evaluation s
 | precision | the base model stored four ways, same work | — | 20 | 160 | Tesla T4, 2026-12-14; below |
 | noise floor | `base.yaml` under seeds 1, 2, 3, float32 and 4-bit | 60 | 200 | 160 | Tesla T4, 2026-12-15; below |
 | batched evaluation | the base model's evaluation, one at a time and in batches of 8–64 | — | 200 | 160 | Tesla T4, 2026-12-16; below |
+| sampled strict accuracy | the noise-floor models re-scored with 8 samples per question | — | 200 | 160 | Tesla T4, 2026-12-16; below |
 
 ---
 
@@ -108,9 +109,9 @@ Everything deterministic matches, and so does the training: the greedy numbers a
 | 4-bit | 28.5% | 37.0 / 45.5 / 47.5% | +14.8 ± 5.6 pp | +8.5 .. +19.0 | 3 of 3 (Holm p ≤ 0.0015) | 0.023–0.033 |
 
 - **The untrained float32 model beats every trained 4-bit model** (56.5% against 37.0–47.5%). Loading the model in 4-bit cost 28 points of strict accuracy, and 60 GRPO steps won back about half of that. Much of what training gained on the 4-bit model, Run 6 included, was compensating for quantisation.
-- **On the float32 model, 60 steps barely move the policy.** The change is +2.7 pp on average and significant in no seed; its 95% interval is −4.2 to +9.5 pp (t, 2 df). KL to the base model ended at 0.02–0.03. Format was already 97% before training and 100% after.
+- **On the float32 model, 60 steps barely move the greedy answers.** The change is +2.7 pp on average and significant in no seed; its 95% interval is −4.2 to +9.5 pp (t, 2 df). Format was already 97% before training and 100% after. *(Corrected 2026-12-16: this first read the KL of 0.02–0.03 as "the policy barely moves". That KL is per token, about 1.2 nats per answer, and the policy's own samples doubled their strict accuracy; see "Sampled strict accuracy" below. Greedy accuracy was the score that missed it.)*
 - **The noise floor is an sd of 2.8 pp between seeds.** Three seeds make this a rough estimate: the 95% interval for the sd is 1.4 to 17 pp (χ², 2 df). It is smaller than the binomial standard error of one 200-question accuracy (3.5 pp) because every run answers the same questions greedily and stays close to the base model.
-- **Three seeds per config cannot resolve differences of the size training produces.** With an sd of 2.75 pp, comparing two configs at three seeds each detects a difference of 8.5 pp with 80% power (two-sided t-test, α = 0.05); a 3 pp difference is detected 18% of the time. Detecting 3 pp needs about 15 seeds per config, and 5 pp about 6.
+- **Three seeds per config cannot resolve differences of the size training produces, on greedy accuracy.** (Superseded for comparisons by the sampled strict accuracy below: sd 2.0 pp against an effect of +23 pp.) With an sd of 2.75 pp, comparing two configs at three seeds each detects a difference of 8.5 pp with 80% power (two-sided t-test, α = 0.05); a 3 pp difference is detected 18% of the time. Detecting 3 pp needs about 15 seeds per config, and 5 pp about 6.
 - **Training reward fell while held-out accuracy rose** (`gain` −0.11 to −0.13 on float32, +0.08 to +0.11 on 4-bit). `gain` compares the first 15 training questions with the last 15, which are the same in every run (TECH_DEBT C2), and the last 15 hold 11 percentage questions (margin, growth) against 6. It mixes learning with the question mix; only the held-out comparison is paired.
 - Times (float32): baseline 13.6 min once, training 7.8 min and evaluation after 13.5–13.9 min per seed.
 
@@ -129,6 +130,24 @@ Everything deterministic matches, and so does the training: the greedy numbers a
 - **Batching changed no answer.** Every batch size reproduced all 200 answers and their token counts, so every size passed (the threshold was 198). `base.yaml` now evaluates in batches of 64.
 - **The full evaluation went from 13.6 to 5.7 minutes.** That is 200 greedy answers in batches of 64, plus 6 samples on each of the first 60 questions. Its pass@1 (28.6%) and pass@6 (75.0%) equal the noise-floor run's. Of the 5.7 minutes, about 5.3 are now the pass@k sampling, which still runs one question per call (roadmap step 1b).
 - **Across sessions the answers did not move either.** The one-at-a-time answers in this session were identical, all 200, to the noise-floor run's base-model evaluation from an earlier session.
+
+### Sampled strict accuracy (`notebooks/sampled_eval_t4.ipynb`, Tesla T4, 2026-12-16)
+
+The base model and the three noise-floor models (their saved adapters, not retrained) re-scored on the 200 held-out questions with 8 samples per question (`base.yaml`'s on-policy decoding, temperature 1). Code 2603869, model commit 7ae5576. The sampled strict accuracy is the share of a question's samples that are correct and in the `Answer: <number>` format, averaged over questions. The columns `signal / noise` (mean change ÷ its sd across the seeds) and `z in a run` (one run's change ÷ its standard error over the questions) say how clearly a score shows training.
+
+| score | base | after (seeds 1 / 2 / 3) | change, mean ± sd | signal / noise | z in a run |
+|---|---|---|---|---|---|
+| greedy strict accuracy | 56.5% | 61.0 / 60.5 / 56.0% | +2.7 ± 2.8 pp | 1.0 | 1.1 |
+| sampled strict, 1 sample | 27.5% | 51.0 / 45.5 / 48.0% | +20.7 ± 2.8 pp | 7.5 | 5.0 |
+| sampled strict, 2 samples | 24.8% | 49.8 / 47.0 / 45.5% | +22.7 ± 2.2 pp | 10.5 | 7.6 |
+| sampled strict, 4 samples | 23.9% | 47.5 / 45.6 / 43.8% | +21.8 ± 1.9 pp | 11.6 | 9.3 |
+| **sampled strict, 8 samples** | **23.2%** | **48.1 / 46.9 / 44.3%** | **+23.2 ± 2.0 pp** | **11.7** | **12.3** |
+
+- **Training doubled how often the policy's own answers are right.** It went from 23.2% to 46.5% on average: +23.2 pp, 95% interval +18.3 to +28.1 (t, 2 df), significant in every seed. The same runs moved greedy accuracy by +2.7 pp. GRPO raises the probability of the answers that earn reward; the most likely answer, which greedy decoding reads, was already right on most questions where the model could be right. So the model became much more consistent, and its best guess only a little better.
+- **The sampled score shows training 12 times more clearly** (signal-to-noise 11.7 against 1.0; z 12.3 against 1.1). Most of that is the size of the effect: even one sample per question gives 7.5. More samples lower the measurement noise, from 4.1 pp (1 sample) to 1.9 pp (8 samples) over 200 questions.
+- **Decision (fixed before the run): adopted.** The sampled score won on both measures, so the sampled strict accuracy with 8 samples is the primary metric from now on: `base.yaml` samples 8 answers for all 200 questions, the verdict and the summary table use it with a paired z-test over questions, and greedy strict accuracy is reported next to it. One evaluation takes about 5 minutes on a T4.
+- **Three seeds per config now detect differences of about 6 pp** (sd 2.0 pp; 80% power, two-sided t, α = 0.05), against 8.5 pp on greedy accuracy, for an effect of +23 pp instead of +3. 5 pp needs 4 seeds and 3 pp needs 8. The sd still comes from three seeds (95% interval 1.0 to 12.4 pp).
+- **Checks.** Batched samples agree with the one-question-per-call samples of the noise-floor run: 28.96% against 28.61% lenient on the first 60 questions, z = +0.12 (pass: |z| ≤ 2). Re-scoring each trained model reproduced its noise-floor greedy answers, 200 of 200 for every seed.
 
 ### Question-level A/B (15 questions)
 

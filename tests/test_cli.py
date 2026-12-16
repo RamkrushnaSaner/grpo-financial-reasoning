@@ -166,6 +166,27 @@ def _fake_run(d, *, seed, p, before=0.2, after=0.3, lr=1e-5):
     return d
 
 
+def test_summary_uses_the_sampled_strict_accuracy_when_recorded(tmp_path):
+    """Runs evaluated with samples are summarised by their sampled strict accuracy and its
+    paired p-value; the greedy strict accuracy is a column next to it. Older runs
+    without samples keep greedy strict accuracy."""
+    from grpo.experiment import format_summary, summarize_runs
+    from grpo.utils import load_json, save_json
+    new = _fake_run(tmp_path / "new_s1", seed=1, p=0.2, before=0.56, after=0.6)
+    comp = load_json(new / "comparison.json")
+    comp["rows"].insert(0, dict(key="pass@1_strict", before=0.23, after=0.47, p_value=1e-30))
+    save_json(comp, new / "comparison.json")
+    old = _fake_run(tmp_path / "old_s1", seed=1, p=0.2, before=0.56, after=0.6, lr=1e-4)
+    rows = summarize_runs([new, old])
+    assert (rows[0]["metric"], rows[0]["acc_before"], rows[0]["acc_after"]) == \
+        ("sampled_strict", 0.23, 0.47)
+    assert rows[0]["p_value"] == 1e-30 and rows[0]["greedy_after"] == 0.6
+    assert (rows[1]["metric"], rows[1]["acc_after"]) == ("strict", 0.6)
+    text = format_summary(rows)
+    assert "greedy" in text.splitlines()[0] and "sampled strict where samples" in text
+    assert "own samples" in format_summary(rows[:1])
+
+
 def test_summary_holm_adjusts_across_runs_and_groups_seeds(tmp_path):
     from grpo.experiment import aggregate_seeds, format_summary, summarize_runs
     runs = [_fake_run(tmp_path / "base_s1", seed=1, p=0.01, after=0.30),

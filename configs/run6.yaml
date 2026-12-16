@@ -33,7 +33,8 @@ sampling:
 
 evaluation:
   n: 60
-  k_questions: 0              # pass@6 on all 60, as in Run 6
+  k: 6                        # pass@6 ...
+  k_questions: 0              # ... on all 60, as in Run 6
   batch_size: 1               # one question per call, as in Run 6 (and batching is refused
                               # with the inherited repetition penalty, which would count the
                               # padding as generated text)

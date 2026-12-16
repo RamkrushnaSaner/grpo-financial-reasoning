@@ -92,9 +92,13 @@ training:
 evaluation:
   n: 200                      # held-out questions, greedy decoding. 200 detects a real
                               # 10-point difference 88-100% of the time; 60 only 31-58%
-  k: 6                        # samples per question for pass@k (0 disables)
-  k_questions: 60             # pass@k on the first 60 only (0 = all): on a T4, sampling
-                              # k answers per question costs several greedy evaluations
+  k: 8                        # samples per question (0 disables). They give the primary
+                              # metric, the sampled strict accuracy: the share of the
+                              # policy's own answers that are correct and well formatted.
+                              # On a T4 (notebooks/sampled_eval_t4.ipynb, 2026-12-16) it
+                              # showed training with signal-to-noise 11.7 across seeds,
+                              # against 1.0 for greedy strict accuracy; ~5 min per evaluation
+  k_questions: 0              # samples on all questions (0 = all; N = the first N only)
   seed: 42                    # pass@k sampling; independent of experiment.seed, so a seed
                               # sweep measures every run with the same draws
   decoding:                   # evaluation's own decoding, independent of training's sampling:

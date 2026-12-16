@@ -174,3 +174,17 @@ def stability(base: Sequence[dict], runs: Sequence[Sequence[dict]], metric: str,
                 signal_to_noise=mean / sd if sd and sd > 0 else float("nan"),
                 mean_z=float(np.mean([p["z"] for p in per_run])),
                 mean_se=float(np.mean([p["se"] for p in per_run])))
+
+
+def paired_mean_test(before: Sequence[float], after: Sequence[float]) -> Dict[str, float]:
+    """Paired test of a per-question score such as the share of a question's samples
+    that are correct: the mean change, its standard error (sd of the per-question
+    changes / sqrt(n)), the two-sided p-value of the normal approximation, and the
+    95% interval. With 200 questions the mean is close to normal (central limit)."""
+    d = np.asarray(after, dtype=float) - np.asarray(before, dtype=float)
+    if len(d) < 2:
+        raise ValueError("a paired test needs at least 2 questions")
+    mean, se = float(d.mean()), float(d.std(ddof=1) / math.sqrt(len(d)))
+    p = (1.0 if mean == 0 else 0.0) if se == 0 else math.erfc(abs(mean / se) / math.sqrt(2))
+    return dict(mean=mean, se=se, p_value=p, ci_low=mean - 1.96 * se,
+                ci_high=mean + 1.96 * se, n=len(d))

@@ -385,28 +385,33 @@ def _group_key(config: dict) -> str:
 
 
 def summarize_runs(run_dirs: Sequence[Path]) -> List[dict]:
-    """One row per run: primary (strict) and lenient accuracy before and after, the
-    paired McNemar p-value on the primary metric and its Holm adjustment across the
-    runs in the table, and training health. Rows carry ``group`` so repeats of one
-    config under different seeds can be aggregated (``aggregate_seeds``)."""
+    """One row per run: the primary metric before and after (sampled strict accuracy
+    where samples were drawn, else greedy strict, else lenient for older runs), its
+    paired p-value against the base model and the Holm adjustment across the runs in
+    the table, greedy strict and lenient accuracy after, and training health. Rows
+    carry ``group`` so repeats of one config under different seeds can be aggregated
+    (``aggregate_seeds``)."""
     rows = []
     for d in map(Path, run_dirs):
         if not (d / "train.json").exists() or not (d / "comparison.json").exists():
             rows.append(dict(run=d.name, status="incomplete"))
             continue
         tr, comp = load_json(d / "train.json"), load_json(d / "comparison.json")
+        sampled = _row(comp["rows"], "pass@1_strict")
         strict = _row(comp["rows"], "acc_strict")
         lenient = _row(comp["rows"], "acc_overall")
-        primary = strict or lenient
+        sampled = sampled if sampled.get("p_value") is not None else {}
+        primary = sampled or strict or lenient
         h = tr["history"]
         w = tr["config"]["training"]["window"]
         train_curve = h["strict_rate"] if "strict_rate" in h else h["exact_rate"]
         rows.append(dict(
             run=d.name, status="done", group=_group_key(tr["config"]),
             seed=tr["config"]["experiment"]["seed"],
-            metric="strict" if strict else "lenient",
+            metric="sampled_strict" if sampled else "strict" if strict else "lenient",
             acc_before=primary.get("before"), acc_after=primary.get("after"),
-            p_value=primary.get("p_value"), lenient_after=lenient.get("after"),
+            p_value=primary.get("p_value"), greedy_after=strict.get("after"),
+            lenient_after=lenient.get("after"),
             format_after=_row(comp["rows"], "format").get("after"),
             degenerate=tr["summary"]["degenerate_rate"],
             distinct=float(sum(h["n_distinct"]) / len(h["n_distinct"])),
@@ -451,8 +456,8 @@ def _p(x: Optional[float], width: int) -> str:
 
 
 def format_summary(rows: List[dict]) -> str:
-    head = (f"{'run':<22}{'base':>7}{'after':>8}{'p':>8}{'p_holm':>8}{'lenient':>9}"
-            f"{'format':>8}{'degen':>7}{'distinct':>9}{'gain':>8}{'KL':>8}")
+    head = (f"{'run':<22}{'base':>7}{'after':>8}{'p':>8}{'p_holm':>8}{'greedy':>8}"
+            f"{'lenient':>9}{'format':>8}{'degen':>7}{'distinct':>9}{'gain':>8}{'KL':>8}")
     lines = [head, "-" * len(head)]
     for r in rows:
         if r["status"] != "done":
@@ -460,14 +465,19 @@ def format_summary(rows: List[dict]) -> str:
             continue
         lines.append(f"{r['run']:<22}{_pct(r['acc_before'], 7)}{_pct(r['acc_after'], 8)}"
                      f"{_p(r['p_value'], 8)}{_p(r.get('p_holm'), 8)}"
-                     f"{_pct(r['lenient_after'], 9)}{_pct(r['format_after'], 8)}"
+                     f"{_pct(r.get('greedy_after'), 8)}{_pct(r['lenient_after'], 9)}"
+                     f"{_pct(r['format_after'], 8)}"
                      f"{r['degenerate']:>7.1%}{r['distinct']:>9.2f}{r['train_gain']:>+8.3f}"
                      f"{r['kl_last']:>8.4f}")
     metrics = {r["metric"] for r in rows if r["status"] == "done"}
-    what = "strict accuracy (the primary metric)" if metrics == {"strict"} else \
-        "strict accuracy where recorded, else lenient (older runs)"
-    lines += ["", f"base/after: held-out greedy {what}; p: paired McNemar test vs the base "
-                  "model; p_holm: p adjusted for the number of runs in this table (Holm); "
+    what = {frozenset({"sampled_strict"}): "sampled strict accuracy, the share of the policy's "
+            "own samples that are correct and in the Answer: <number> format (p: paired "
+            "z-test over questions vs the base model)",
+            frozenset({"strict"}): "greedy strict accuracy (p: paired McNemar test vs the base "
+            "model)"}.get(frozenset(metrics), "each run's primary metric: sampled strict where "
+                          "samples were drawn, else greedy strict, else lenient (older runs)")
+    lines += ["", f"base/after: held-out {what}; p_holm: p adjusted for the number of runs in "
+                  "this table (Holm); greedy: greedy strict accuracy after; "
                   "lenient: accuracy with the parser fallback; degen: share of skipped steps; "
                   "distinct: distinct rewards per group; gain: sampled correctness during "
                   "training, last minus first window."]
