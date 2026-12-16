@@ -97,7 +97,7 @@ settings.
   Hugging Face does (it tiled the batch before; identical for one prompt).
 - The sampled strict accuracy is the primary metric (T4, 2026-12-16,
   docs/RESULTS.md). Re-scoring the three noise-floor models showed training
-  as +23.2 ± 2.0 pp of sampled strict accuracy (23.2% → 46.5%; signal-to-noise
+  as +23.2 ± 2.0 pp of sampled strict accuracy (23.2% → 46.4%; signal-to-noise
   11.7 across seeds, z 12.3 within a run) against +2.7 ± 2.8 pp of greedy
   strict accuracy (1.0 and 1.1). `base.yaml` samples 8 answers for all 200
   questions (`run6.yaml` keeps pass@6). The comparison's verdict and the
