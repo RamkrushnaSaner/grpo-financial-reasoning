@@ -178,6 +178,7 @@ component and runs it through the real code (`test_custom_component_plugs_in_by_
 | `comparison.json` | paired before/after statistics |
 | `probes.json` | base vs trained probe answers |
 | `report.md`, `curves.png`, `before_after.png` | summaries |
+| `curve.png` | the progress chart, when `evaluation.curve_every` > 0: held-out sampled and greedy strict accuracy after each block of steps (also in `train.json` as `curve` and in `report.md`) |
 
 Base-model evaluations go to `<output_dir>/_baselines/<fingerprint>.json` and
 are shared by every run whose model (name, revision, 4-bit, precision), task
