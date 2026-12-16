@@ -129,6 +129,39 @@ settings.
   strict accuracy within one question; the fastest that passes goes into
   `base.yaml`.
 
+**Batched updates (roadmap step 2)**
+- `training.questions_per_step` (B, default 1): each optimizer update takes the
+  next B questions of the schedule and applies the mean of their GRPO
+  gradients (`grpo.algorithm.grpo_batch_step`). Before, every update used one
+  question's G answers, so its direction depended on which question came up.
+  `training.steps` still counts updates; a run sees `steps × B` questions.
+- The B·G answers are sampled in one `generate` call
+  (`grpo.algorithm.generate_groups`: prompts left-padded with an attention mask,
+  each repeated G times in place), and each question's group comes back in the
+  one-question layout, so rewards, masks and log-probabilities are computed
+  exactly as before. The question-by-question loss is unchanged; each group's
+  loss is divided by the number of groups that take part and backpropagated in
+  turn, so memory holds one group at a time.
+- A question whose answers all score the same (no learning signal) is left out
+  of the mean instead of shrinking it; if no question has a signal, no update is
+  made. A NaN/inf loss or gradient in any question skips the whole update (all or
+  nothing), as for one question.
+- `metrics.jsonl` records the list of questions and how many carried a signal
+  (`informative`); loss, KL, clip fraction and the arm-independent telemetry are
+  means over the B questions.
+- B = 1 calls the old step: on CPU the adapter, history and metrics are
+  identical to `main` bit for bit, and the training fingerprints of `base.yaml`
+  and `run6.yaml` are unchanged (B joins the cache key only when it is not 1).
+  A run with B > 1 resumes from a checkpoint bit for bit. On the real
+  Qwen2 code path (Hugging Face + peft), a batched update's answers at near-zero
+  temperature equal those of one question at a time.
+- `notebooks/batched_training_t4.ipynb` (~50 min on a T4): `base.yaml` with
+  B = 8 for 60 updates (seed 1, progress chart every 10), compared on the same
+  200 questions with the noise floor's three seeds at one question per update
+  (sampled strict accuracy 46.4% ± 2.0) and answer by answer with seed 1. It
+  also reports seconds per update and per question. `base.yaml` keeps B = 1
+  until that result is in.
+
 **Full-precision model**
 - `base.yaml` loads the model in float32 without 4-bit quantisation
   (`load_in_4bit: false`, `dtype: float32`), pinned to
