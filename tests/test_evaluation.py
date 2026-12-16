@@ -228,22 +228,26 @@ def test_model_dtype_is_part_of_the_evaluation_fingerprint(cfg):
 
 
 def test_evaluation_fingerprint_at_auto_is_unchanged():
-    """At "auto", the behaviour from before model.dtype existed, the label is the one
-    computed without the setting, so baselines cached earlier stay valid."""
+    """At the values that reproduce the evaluation from before ``model.dtype`` and
+    ``evaluation.batch_size`` existed ("auto", 1), the label is the one computed from
+    the original key list, so baselines cached earlier stay valid."""
     import hashlib
     import json
 
     from grpo.config import fingerprint_of, load_config
     from grpo.experiment import EVAL_KEYS
-    cfg = load_config("configs/run6.yaml")          # the one config still at "auto"
-    assert cfg.model.dtype == "auto" and "model.dtype" in EVAL_KEYS
+    original = ("model.loader", "model.name", "model.revision", "model.load_in_4bit", "task",
+                "evaluation.decoding", "evaluation.n", "evaluation.k",
+                "evaluation.k_questions", "evaluation.seed")
+    cfg = load_config("configs/run6.yaml")          # the one config still at "auto" and 1
+    assert (cfg.model.dtype, cfg.evaluation.batch_size) == ("auto", 1)
+    assert set(original) < set(EVAL_KEYS)
     d, picked = cfg.to_dict(), {}
-    for key in EVAL_KEYS:
-        if key != "model.dtype":
-            node = d
-            for part in key.split("."):
-                node = node[part]
-            picked[key] = node
+    for key in original:
+        node = d
+        for part in key.split("."):
+            node = node[part]
+        picked[key] = node
     old = hashlib.sha256(json.dumps(picked, sort_keys=True, default=str).encode()).hexdigest()[:12]
     assert fingerprint_of(cfg, EVAL_KEYS) == old
 
@@ -347,6 +351,100 @@ def test_interrupted_evaluation_resumes_with_identical_records(tmp_path, monkeyp
     assert not path.exists()
 
 
+# ---------------------------------------------------------------- batched evaluation
+def test_batched_evaluation_gives_the_records_of_one_at_a_time(cfg):
+    """Greedy answers generated in batches (including a last, partial batch and a batch
+    larger than the evaluation) give exactly the records and metrics of the original
+    one-question-per-call evaluation, pass@k counts included: sampling stays per
+    question and in order, so it draws the same random numbers."""
+    from grpo.testing import tiny_policy
+    c = cfg.with_overrides({"evaluation.n": 12, "evaluation.k": 3, "evaluation.k_questions": 6})
+    task, policy = _ParityTask(version=1), make_trained(tiny_policy())
+    ref = evaluate(policy, task, c, log=lambda *a: None)
+    assert len({r["n_correct"] for r in ref["records"] if "n_correct" in r}) > 1
+    for bs in (2, 5, 12, 20):
+        out = evaluate(policy, task, c.with_overrides({"evaluation.batch_size": bs}),
+                       log=lambda *a: None)
+        assert out["records"] == ref["records"], bs
+        assert {k: v for k, v in out.items() if k != "eval_sec"} == \
+            {k: v for k, v in ref.items() if k != "eval_sec"}
+
+
+def test_batched_evaluation_resumes_with_identical_records(tmp_path, monkeypatch, cfg):
+    """Batches of 3 over 7 questions, progress every 2: saved only at batch ends (after
+    questions 3 and 6), so the evaluation killed in the last batch resumes after 6 and
+    ends with the records of an uninterrupted one."""
+    from grpo.testing import tiny_policy
+    c = _resume_cfg(cfg).with_overrides({"evaluation.k": 6, "evaluation.batch_size": 3})
+    task, policy = _ParityTask(version=1), make_trained(tiny_policy())
+    ref = evaluate(policy, task, c, log=lambda *a: None)
+    path = tmp_path / "eval.partial.json"
+    # per batch of 3: one greedy call and 3 sampling calls; the 9th call is in batch 3
+    _interrupt_evaluation(monkeypatch, policy, task, c, path, after_calls=8)
+    import json
+    assert len(json.loads(path.read_text())["records"]) == 6
+    logs = []
+    out = evaluate(policy, task, c, log=logs.append, progress_path=path, fingerprint="fp")
+    assert any("resumed evaluation after question 6/7" in m for m in logs)
+    assert out["records"] == ref["records"]
+    assert out["records"] == evaluate(policy, task, _resume_cfg(cfg).with_overrides(
+        {"evaluation.k": 6}), log=lambda *a: None)["records"]
+
+
+def test_greedy_answers_left_pads_masks_and_cuts_at_each_stop():
+    """Several prompts go to ``generate`` left-padded with a mask over the prompt
+    tokens only; each answer is its tokens up to and including its first stop token,
+    not the padding generate appends after it, nor the prompt padding."""
+    from types import SimpleNamespace
+
+    import torch
+
+    from grpo.evaluation.heldout import greedy_answers
+    from grpo.testing import FakeTokenizer
+    seen = {}
+
+    def generate(ids, attention_mask=None, pad_token_id=None, **kw):
+        seen.update(ids=ids.clone(), mask=attention_mask.clone(), pad=pad_token_id)
+        gen = torch.tensor([[5, 6, 1, 0, 0],       # "23", stopped (3 tokens with the stop)
+                            [7, 8, 9, 10, 11]])    # "45678", ran to max_new_tokens
+        return torch.cat([ids, gen], 1)
+    policy = SimpleNamespace(tokenizer=FakeTokenizer(), model=SimpleNamespace(generate=generate),
+                             stop_token_ids=lambda: [1])
+    prompts = [torch.tensor([[2, 3]]), torch.tensor([[4, 5, 6, 7]])]
+    assert greedy_answers(policy, prompts, {}) == [("23", 3), ("45678", 5)]
+    assert seen["ids"].tolist() == [[0, 0, 2, 3], [4, 5, 6, 7]] and seen["pad"] == 0
+    assert seen["mask"].tolist() == [[0, 0, 1, 1], [1, 1, 1, 1]]
+
+
+def test_evaluate_model_scores_the_saved_adapter_not_the_base(tmp_path, cfg):
+    """``grpo evaluate --run-dir`` evaluates the adapter saved there: its records are the
+    trained policy's, which differ from the base model's."""
+    from grpo.data import build_task
+    from grpo.experiment import evaluate_model
+    from grpo.testing import tiny_policy
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    trained = make_trained(tiny_policy(), scale=2.0)
+    trained.save_adapter(str(run_dir / "adapter.pt"))
+    c = cfg.with_overrides({"evaluation.n": 12, "evaluation.k": 0})
+    task = build_task(c.task)
+    expected = evaluate(trained, task, c, log=lambda *a: None)["records"]
+    base = evaluate(tiny_policy(), task, c, log=lambda *a: None)["records"]
+    assert [r["text"] for r in expected] != [r["text"] for r in base]    # the adapter matters
+    got = evaluate_model(c, run_dir=run_dir, out=tmp_path / "ev.json", log=lambda *a: None)
+    assert got["records"] == expected
+
+
+def test_batch_size_is_validated_and_part_of_the_evaluation_fingerprint(cfg):
+    from grpo.config import ConfigError, fingerprint_of
+    from grpo.experiment import EVAL_KEYS
+    with pytest.raises(ConfigError, match="batch_size"):
+        cfg.with_overrides({"evaluation.batch_size": 0})
+    labels = {fingerprint_of(cfg.with_overrides({"evaluation.batch_size": b}), EVAL_KEYS)
+              for b in (1, 8, 32)}
+    assert len(labels) == 3
+
+
 def test_evaluation_progress_from_other_settings_is_not_resumed(tmp_path, monkeypatch, cfg):
     from grpo.testing import tiny_policy
     c, task, policy = _resume_cfg(cfg), FinancialTask(version=1), tiny_policy()
@@ -358,3 +456,18 @@ def test_evaluation_progress_from_other_settings_is_not_resumed(tmp_path, monkey
     path.write_text("{truncated")
     evaluate(policy, task, c, log=logs.append, progress_path=path, fingerprint="fp")
     assert any("unreadable" in m for m in logs)
+
+
+def test_answer_agreement_counts_identical_answers_and_names_the_others():
+    from grpo.stats import answer_agreement
+
+    def rec(i, text, tokens, strict):
+        return dict(index=i, text=text, tokens=tokens, correct_strict=strict)
+    ref = [rec(0, "Answer: 1", 3, True), rec(1, "Answer: 2", 3, False), rec(2, "x", 9, False)]
+    new = [rec(0, "Answer: 1", 3, True), rec(1, "Answer: 3", 3, True), rec(2, "x", 9, False)]
+    out = answer_agreement(ref, new)
+    assert (out["n"], out["same_text"], out["same_tokens"], out["same_strict"]) == (3, 2, 3, 2)
+    assert out["differing_questions"] == [1]
+    assert (out["strict_reference"], out["strict"]) == (pytest.approx(1 / 3), pytest.approx(2 / 3))
+    with pytest.raises(ValueError, match="different questions"):
+        answer_agreement(ref, new[::-1])

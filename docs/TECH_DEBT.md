@@ -82,7 +82,9 @@ against 6 in the first 15. Differences in `gain` between runs are still fair
 **C3. Memory and speed.** Gradient checkpointing is off (it conflicts with
 adapter swapping) and sequences are scored one at a time; generation is most of
 the wall-clock. Fine for 0.5B on a T4; a larger model needs a different
-reference-policy mechanism.
+reference-policy mechanism. Held-out greedy answers can be batched
+(`evaluation.batch_size`, 2026-12-15); training still generates one question's
+group per call (roadmap step 2).
 
 **C4. The adapter is a raw tensor file** (`adapter.pt`), loadable by
 `Policy.load_adapter` only. Using it elsewhere needs a conversion to a peft

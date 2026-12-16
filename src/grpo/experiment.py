@@ -62,9 +62,11 @@ from .validation import validate_math, validate_reference_policy
 # ``model.dtype`` is present because precision changes answers (float16 gave another
 # greedy answer than float32 on 3 of 20 questions); at "auto" it is left out of the hash
 # (config.OMITTED_AT), so baselines cached before the setting existed stay valid.
+# ``evaluation.batch_size`` likewise: batching can flip a near-tie, and at 1 (one question
+# per call, the original evaluation) it is left out.
 EVAL_KEYS = ("model.loader", "model.name", "model.revision", "model.load_in_4bit",
              "model.dtype", "task", "evaluation.decoding", "evaluation.n", "evaluation.k",
-             "evaluation.k_questions", "evaluation.seed")
+             "evaluation.k_questions", "evaluation.seed", "evaluation.batch_size")
 # Settings that change how the policy is constructed (a loaded policy can be reused across
 # configs that agree on these). The seed is one: it draws the LoRA A initialisation when
 # the model is loaded, so reusing a policy loaded under another seed would make a sweep
@@ -306,6 +308,57 @@ def run_pipeline(cfg: Config, *, config_path: Optional[str] = None, probes: Opti
     say(f"artifacts -> {run_dir}/ (report.md, comparison.json, metrics.jsonl, curves.png, ...)")
     return dict(run_dir=str(run_dir), before=before, after=after, comparison=comp,
                 train=train_result, policy=policy)
+
+
+def evaluate_model(cfg: Config, *, run_dir: Optional[Path] = None, out: Path,
+                   fresh: bool = False, log=print) -> dict:
+    """Held-out evaluation of the base model, or of the adapter trained in ``run_dir``,
+    under ``cfg``'s model and evaluation settings, stored at ``out`` (``grpo evaluate``).
+
+    Cached like the pipeline's evaluations: the fingerprint is the evaluation's settings
+    plus the adapter file's hash, so re-running returns the stored result and any change
+    re-evaluates. Resumable: progress goes to ``<out>.partial`` (``fresh`` discards it).
+    Use it to re-score saved adapters under new evaluation settings without retraining.
+    """
+    adapter = Path(run_dir) / "adapter.pt" if run_dir is not None else None
+    if adapter is not None and not adapter.exists():
+        raise FileNotFoundError(f"no trained adapter at {adapter}")   # before loading the model
+    sha = file_sha256(adapter) if adapter is not None else None
+    fp = fingerprint_of(cfg, EVAL_KEYS, extra=dict(adapter=sha))
+    partial = out.with_name(out.name + ".partial")
+    if fresh:
+        partial.unlink(missing_ok=True)
+
+    def compute() -> dict:
+        set_seed(cfg.experiment.seed)
+        policy = load_policy(cfg.model)
+        if adapter is not None and not policy.load_adapter(str(adapter)):
+            raise RuntimeError(f"{adapter} did not load into {cfg.model.name}")
+        what = f"the adapter in {run_dir}" if adapter is not None else "the base model"
+        log(f"evaluating {what}: {cfg.evaluation.n} questions, k={cfg.evaluation.k}, "
+            f"batch size {cfg.evaluation.batch_size}")
+        result = evaluate(policy, build_task(cfg.task), cfg, log=log, progress_path=partial,
+                          fingerprint=fp)
+        result.update(adapter=str(adapter) if adapter is not None else None,
+                      adapter_sha256=sha, batch_size=cfg.evaluation.batch_size,
+                      model=_model_info(policy), hardware=_hardware())
+        return result
+    return cached_json(out, fp, compute, log=log)
+
+
+def format_evaluation(result: dict) -> str:
+    """One line: strict (primary), lenient, format, length, pass@k if sampled, time."""
+    parts = [f"strict {100 * result['acc_strict']:.1f}%",
+             f"lenient {100 * result['acc_overall']:.1f}%",
+             f"format {100 * result['format']:.1f}%",
+             f"mean length {result['mean_len']:.0f} tokens"]
+    k = result.get("k")
+    if k and "pass@1" in result:
+        parts.append(f"pass@1 {100 * result['pass@1']:.1f}% / pass@{k} "
+                     f"{100 * result[f'pass@{k}']:.1f}% (first {result['n_sampled']})")
+    parts.append(f"{result['n']} questions in {result['eval_sec'] / 60:.1f} min "
+                 f"(batch size {result.get('batch_size', 1)})")
+    return " | ".join(parts)
 
 
 # ------------------------------------------------------------------ several runs

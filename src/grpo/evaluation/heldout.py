@@ -11,14 +11,44 @@ from __future__ import annotations
 import time
 from collections import defaultdict
 from pathlib import Path
-from typing import Callable, Optional, Union
+from typing import Callable, List, Optional, Tuple, Union
 
 import numpy as np
 import torch
 
-from ..algorithm import build_prompt_ids, decoding_kwargs
+from ..algorithm import build_prompt_ids, decoding_kwargs, true_lengths
 from ..stats import pass_at_k
 from ..utils import load_json, rng_state, save_json_atomic, set_rng_state, set_seed
+
+
+def greedy_answers(policy, prompts: List[torch.Tensor], greedy_kw: dict) -> List[Tuple[str, int]]:
+    """(text, generated tokens) for each prompt (``[1, L]`` ids), in one ``generate`` call.
+
+    One prompt is generated exactly as the original one-at-a-time evaluation did. Several
+    are LEFT-padded with the pad token and masked, so every answer starts right after its
+    own prompt; a row's answer ends at its first stop token (included in the count, as
+    ``generate`` includes it for a single prompt), and the padding ``generate`` appends to
+    rows that stopped early is not part of it.
+    """
+    tok = policy.tokenizer
+    if len(prompts) == 1:
+        plen = prompts[0].shape[1]
+        with torch.no_grad():
+            out = policy.model.generate(prompts[0], pad_token_id=tok.pad_token_id, **greedy_kw)
+        return [(tok.decode(out[0, plen:], skip_special_tokens=True), int(out.shape[1] - plen))]
+    width = max(p.shape[1] for p in prompts)
+    ids = torch.full((len(prompts), width), tok.pad_token_id, dtype=prompts[0].dtype,
+                     device=prompts[0].device)
+    mask = torch.zeros_like(ids)
+    for i, p in enumerate(prompts):
+        ids[i, width - p.shape[1]:] = p[0]
+        mask[i, width - p.shape[1]:] = 1
+    with torch.no_grad():
+        out = policy.model.generate(ids, attention_mask=mask, pad_token_id=tok.pad_token_id,
+                                    **greedy_kw)
+    ends = true_lengths(out, width, policy.stop_token_ids())
+    return [(tok.decode(out[i, width:end], skip_special_tokens=True), int(end - width))
+            for i, end in enumerate(ends)]
 
 
 def evaluate(policy, task, cfg, *, n: Optional[int] = None, k: Optional[int] = None,
@@ -68,35 +98,40 @@ def evaluate(policy, task, cfg, *, n: Optional[int] = None, k: Optional[int] = N
             set_rng_state(saved["rng"])
             log(f"resumed evaluation after question {len(records)}/{n}")
     t0 = time.perf_counter()
-    for j, idx in enumerate(task.eval_indices(n)):
-        if j < len(records):
-            continue
-        s = task[idx]
-        pids = build_prompt_ids(policy, task.messages(s))
-        plen = pids.shape[1]
-        with torch.no_grad():
-            out = policy.model.generate(pids, pad_token_id=tok.pad_token_id, **greedy_kw)
-        text = tok.decode(out[0, plen:], skip_special_tokens=True)
-        rec = dict(index=int(idx), subgroup=task.subgroup(s),
-                   correct=bool(task.is_correct(text, s)),
-                   correct_strict=bool(task.is_correct_strict(text, s)),
-                   format=bool(task.follows_format(text)),
-                   tokens=int(out.shape[1] - plen), text=text)
-        if k and j < k_n:
-            with torch.no_grad():
-                sm = policy.model.generate(pids, num_return_sequences=k,
-                                           pad_token_id=tok.pad_token_id, **sample_kw)
-            c = int(sum(task.is_correct(tok.decode(sm[i, plen:], skip_special_tokens=True), s)
-                        for i in range(k)))
-            rec.update(n_correct=c, pass_at_1=pass_at_k(k, c, 1), pass_at_k=pass_at_k(k, c, k))
-        records.append(rec)
-        if j < show:
-            log(f"  [{s['question'][:44]}... gt={s.get('answer')}]\n  {text[:170]}")
-        if every and (j + 1) % every == 0 and j + 1 < n:
+    indices, bs = list(task.eval_indices(n)), cfg.evaluation.batch_size
+    start = len(records)
+    while start < len(indices):
+        # Batches are fixed blocks counted from question 0, and progress is saved only at
+        # their ends, so a resumed evaluation batches exactly as an uninterrupted one.
+        end = min((start // bs + 1) * bs, len(indices))
+        samples = [task[idx] for idx in indices[start:end]]
+        prompts = [build_prompt_ids(policy, task.messages(s)) for s in samples]
+        answers = greedy_answers(policy, prompts, greedy_kw)
+        for j, idx, s, pids, (text, n_tokens) in zip(range(start, end), indices[start:end],
+                                                     samples, prompts, answers, strict=True):
+            rec = dict(index=int(idx), subgroup=task.subgroup(s),
+                       correct=bool(task.is_correct(text, s)),
+                       correct_strict=bool(task.is_correct_strict(text, s)),
+                       format=bool(task.follows_format(text)),
+                       tokens=n_tokens, text=text)
+            if k and j < k_n:                   # per question, in order: the same draws
+                plen = pids.shape[1]
+                with torch.no_grad():
+                    sm = policy.model.generate(pids, num_return_sequences=k,
+                                               pad_token_id=tok.pad_token_id, **sample_kw)
+                c = int(sum(task.is_correct(tok.decode(sm[i, plen:], skip_special_tokens=True),
+                                            s) for i in range(k)))
+                rec.update(n_correct=c, pass_at_1=pass_at_k(k, c, 1),
+                           pass_at_k=pass_at_k(k, c, k))
+            records.append(rec)
+            if j < show:
+                log(f"  [{s['question'][:44]}... gt={s.get('answer')}]\n  {text[:170]}")
+        if every and end // every > start // every and end < n:
             elapsed = seconds_before + time.perf_counter() - t0
             save_json_atomic(dict(key=key, records=records, rng=rng_state(), seconds=elapsed),
                              progress_path)
-            log(f"  evaluated {j + 1}/{n} questions ({elapsed / 60:.1f} min)")
+            log(f"  evaluated {end}/{n} questions ({elapsed / 60:.1f} min)")
+        start = end
     if every:
         Path(progress_path).unlink(missing_ok=True)
     return summarize_records(records, k, eval_sec=seconds_before + time.perf_counter() - t0)

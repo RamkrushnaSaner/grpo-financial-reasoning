@@ -220,10 +220,15 @@ class EvaluationConfig:
     save_every: int = 10              # save evaluation progress every N questions so an
                                       # interrupted evaluation resumes (0: never); no effect on
                                       # results
+    batch_size: int = 1               # greedy answers generated per call, left-padded. 1 is the
+                                      # original one-at-a-time evaluation. Batching gives the
+                                      # same answers up to float rounding (a near-tie can flip),
+                                      # so it is part of the evaluation's fingerprint
 
     def __post_init__(self) -> None:
         _require(self.n >= 1, "evaluation.n must be >= 1")
         _require(self.save_every >= 0, "evaluation.save_every must be >= 0")
+        _require(self.batch_size >= 1, "evaluation.batch_size must be >= 1")
         _require(self.k >= 0, "evaluation.k must be >= 0")
         _require(self.k_questions >= 0, "evaluation.k_questions must be >= 0")
 
@@ -257,7 +262,7 @@ class Config:
 RESUME_ONLY = ("training.checkpoint_every", "evaluation.save_every")
 # Settings added after results were cached, at the value that reproduces the behaviour from
 # before they existed: left out of the fingerprint at that value, so those caches stay valid.
-OMITTED_AT = {"model.dtype": "auto"}
+OMITTED_AT = {"model.dtype": "auto", "evaluation.batch_size": 1}
 
 
 def fingerprint_of(cfg: "Config", keys: Iterable[str], extra: Optional[dict] = None) -> str:

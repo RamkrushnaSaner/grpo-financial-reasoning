@@ -110,3 +110,6 @@ evaluation:
   show: 2                     # completions printed per evaluation
   save_every: 10              # save evaluation progress every N questions; an interrupted
                               # evaluation resumes there (0: never). No effect on results
+  batch_size: 1               # greedy answers per generate call (left-padded); 1 = one question
+                              # at a time. Raised once notebooks/batched_eval_t4.ipynb has
+                              # measured the speed and checked the answers on a T4
