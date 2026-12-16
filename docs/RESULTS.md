@@ -17,6 +17,7 @@ Every number here comes from an executed run. Runs used **different evaluation s
 | phase 0 | Run 6 reproduced with v2.1 code, plus diagnostics | 60 | 60 | 160 | Tesla T4, 2026-12-14; below |
 | precision | the base model stored four ways, same work | — | 20 | 160 | Tesla T4, 2026-12-14; below |
 | noise floor | `base.yaml` under seeds 1, 2, 3, float32 and 4-bit | 60 | 200 | 160 | Tesla T4, 2026-12-15; below |
+| batched evaluation | the base model's evaluation, one at a time and in batches of 8–64 | — | 200 | 160 | Tesla T4, 2026-12-16; below |
 
 ---
 
@@ -112,6 +113,22 @@ Everything deterministic matches, and so does the training: the greedy numbers a
 - **Three seeds per config cannot resolve differences of the size training produces.** With an sd of 2.75 pp, comparing two configs at three seeds each detects a difference of 8.5 pp with 80% power (two-sided t-test, α = 0.05); a 3 pp difference is detected 18% of the time. Detecting 3 pp needs about 15 seeds per config, and 5 pp about 6.
 - **Training reward fell while held-out accuracy rose** (`gain` −0.11 to −0.13 on float32, +0.08 to +0.11 on 4-bit). `gain` compares the first 15 training questions with the last 15, which are the same in every run (TECH_DEBT C2), and the last 15 hold 11 percentage questions (margin, growth) against 6. It mixes learning with the question mix; only the held-out comparison is paired.
 - Times (float32): baseline 13.6 min once, training 7.8 min and evaluation after 13.5–13.9 min per seed.
+
+### Batched evaluation (`notebooks/batched_eval_t4.ipynb`, Tesla T4, 2026-12-16)
+
+`base.yaml`'s base model (float32, model commit 7ae5576, code 450afca) answering the 200 held-out questions greedily, first one per `generate` call (the reference, in the same session), then in left-padded batches.
+
+| batch size | greedy minutes | speed-up | identical answers | identical token counts | strict |
+|---|---|---|---|---|---|
+| 1 (reference) | 7.96 | 1× | — | — | 56.5% |
+| 8 | 1.54 | 5.2× | 200/200 | 200/200 | 56.5% |
+| 16 | 0.92 | 8.7× | 200/200 | 200/200 | 56.5% |
+| 32 | 0.56 | 14.2× | 200/200 | 200/200 | 56.5% |
+| **64** | **0.42** | **19.0×** | 200/200 | 200/200 | 56.5% |
+
+- **Batching changed no answer.** Every batch size reproduced all 200 answers and their token counts, so every size passed (the threshold was 198). `base.yaml` now evaluates in batches of 64.
+- **The full evaluation went from 13.6 to 5.7 minutes.** That is 200 greedy answers in batches of 64, plus 6 samples on each of the first 60 questions. Its pass@1 (28.6%) and pass@6 (75.0%) equal the noise-floor run's. Of the 5.7 minutes, about 5.3 are now the pass@k sampling, which still runs one question per call (roadmap step 1b).
+- **Across sessions the answers did not move either.** The one-at-a-time answers in this session were identical, all 200, to the noise-floor run's base-model evaluation from an earlier session.
 
 ### Question-level A/B (15 questions)
 

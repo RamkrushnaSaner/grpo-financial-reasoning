@@ -229,6 +229,15 @@ class EvaluationConfig:
         _require(self.n >= 1, "evaluation.n must be >= 1")
         _require(self.save_every >= 0, "evaluation.save_every must be >= 0")
         _require(self.batch_size >= 1, "evaluation.batch_size must be >= 1")
+        # Hugging Face applies a repetition penalty to every token in the row, the left
+        # padding included, and Qwen's pad token is also a stop token: batched answers
+        # could then differ from one-at-a-time answers. inherit_model_defaults brings in
+        # the model's own penalty (Qwen2.5-Instruct: 1.1).
+        _require(self.batch_size == 1 or (self.decoding.repetition_penalty == 1.0
+                                          and not self.decoding.inherit_model_defaults),
+                 "evaluation.batch_size > 1 needs evaluation.decoding without a repetition "
+                 "penalty (repetition_penalty: 1.0, inherit_model_defaults: false): the "
+                 "penalty would count the padding of a batch as generated text")
         _require(self.k >= 0, "evaluation.k must be >= 0")
         _require(self.k_questions >= 0, "evaluation.k_questions must be >= 0")
 

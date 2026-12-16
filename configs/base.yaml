@@ -110,6 +110,7 @@ evaluation:
   show: 2                     # completions printed per evaluation
   save_every: 10              # save evaluation progress every N questions; an interrupted
                               # evaluation resumes there (0: never). No effect on results
-  batch_size: 1               # greedy answers per generate call (left-padded); 1 = one question
-                              # at a time. Raised once notebooks/batched_eval_t4.ipynb has
-                              # measured the speed and checked the answers on a T4
+  batch_size: 64              # greedy answers per generate call (left-padded); 1 = one question
+                              # at a time. On a T4 (notebooks/batched_eval_t4.ipynb,
+                              # 2026-12-16) batches of 8-64 gave all 200 answers identical to
+                              # one at a time; 64 cut the greedy part from 8.0 to 0.4 min
