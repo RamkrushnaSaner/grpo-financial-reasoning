@@ -220,10 +220,12 @@ class EvaluationConfig:
     save_every: int = 10              # save evaluation progress every N questions so an
                                       # interrupted evaluation resumes (0: never); no effect on
                                       # results
-    batch_size: int = 1               # greedy answers generated per call, left-padded. 1 is the
-                                      # original one-at-a-time evaluation. Batching gives the
-                                      # same answers up to float rounding (a near-tie can flip),
-                                      # so it is part of the evaluation's fingerprint
+    batch_size: int = 1               # answers generated per call, left-padded: that many
+                                      # greedy questions, and batch_size // k questions' pass@k
+                                      # samples. 1 is the original one-at-a-time evaluation.
+                                      # Greedy answers are the same up to float rounding (a
+                                      # near-tie can flip); samples are another draw. Part of
+                                      # the evaluation's fingerprint
 
     def __post_init__(self) -> None:
         _require(self.n >= 1, "evaluation.n must be >= 1")

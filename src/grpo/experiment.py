@@ -67,6 +67,15 @@ from .validation import validate_math, validate_reference_policy
 EVAL_KEYS = ("model.loader", "model.name", "model.revision", "model.load_in_4bit",
              "model.dtype", "task", "evaluation.decoding", "evaluation.n", "evaluation.k",
              "evaluation.k_questions", "evaluation.seed", "evaluation.batch_size")
+
+
+def eval_fingerprint(cfg: Config, extra: Optional[dict] = None) -> str:
+    """The fingerprint of a held-out evaluation: ``EVAL_KEYS`` plus ``extra``, and the
+    sampling scheme when pass@k samples are drawn in batches (several questions per
+    call draw other random numbers than one question per call, whose label is kept)."""
+    if cfg.evaluation.k and cfg.evaluation.batch_size > 1:
+        extra = dict(extra or {}, sampling="batched")
+    return fingerprint_of(cfg, EVAL_KEYS, extra=extra)
 # Settings that change how the policy is constructed (a loaded policy can be reused across
 # configs that agree on these). The seed is one: it draws the LoRA A initialisation when
 # the model is loaded, so reusing a policy loaded under another seed would make a sweep
@@ -213,7 +222,7 @@ def write_manifest(run_dir: Path, cfg: Config, config_path: Optional[str]) -> di
         created_utc=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         config_path=config_path, command=" ".join(sys.argv),
         fingerprints=dict(training=training_fingerprint(cfg),
-                          evaluation=fingerprint_of(cfg, EVAL_KEYS)),
+                          evaluation=eval_fingerprint(cfg)),
         versions=_versions(), git=_git_state(), platform=platform.platform(),
         hardware=_hardware())
     save_json(manifest, run_dir / "manifest.json")
@@ -240,7 +249,7 @@ def run_pipeline(cfg: Config, *, config_path: Optional[str] = None, probes: Opti
     if cfg.model.loader == "hf_lora" and cfg.model.revision is None:
         say("   model.revision is not pinned: manifest.json records the commit actually loaded")
     task = build_task(cfg.task)
-    eval_fp = fingerprint_of(cfg, EVAL_KEYS)
+    eval_fp = eval_fingerprint(cfg)
     seconds: Dict[str, float] = {}
     tick = time.perf_counter()
 
@@ -272,7 +281,7 @@ def run_pipeline(cfg: Config, *, config_path: Optional[str] = None, probes: Opti
     say("== 4/6 AFTER: trained model ==")
     if not policy.is_trained():
         raise RuntimeError("adapter is untrained: AFTER would equal BEFORE")
-    after_fp = fingerprint_of(cfg, EVAL_KEYS, extra=dict(
+    after_fp = eval_fingerprint(cfg, extra=dict(
         training=train_result["fingerprint"], adapter=file_sha256(run_dir / "adapter.pt")))
     after = cached_json(run_dir / "eval_after.json", after_fp,
                         lambda: evaluate(policy, task, cfg, log=say, fingerprint=after_fp,
@@ -324,7 +333,7 @@ def evaluate_model(cfg: Config, *, run_dir: Optional[Path] = None, out: Path,
     if adapter is not None and not adapter.exists():
         raise FileNotFoundError(f"no trained adapter at {adapter}")   # before loading the model
     sha = file_sha256(adapter) if adapter is not None else None
-    fp = fingerprint_of(cfg, EVAL_KEYS, extra=dict(adapter=sha))
+    fp = eval_fingerprint(cfg, extra=dict(adapter=sha))
     partial = out.with_name(out.name + ".partial")
     if fresh:
         partial.unlink(missing_ok=True)

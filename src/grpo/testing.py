@@ -71,7 +71,7 @@ class TinyLoRALM(nn.Module):
         ``attention_mask`` is accepted and ignored: this model has no attention (each
         position's logits depend on its own token only), so left padding cannot change
         an answer; batched padding is tested on the real HF path."""
-        seqs = input_ids.repeat(num_return_sequences, 1)
+        seqs = input_ids.repeat_interleave(num_return_sequences, dim=0)   # as HF
         done = torch.zeros(seqs.shape[0], dtype=torch.bool)
         for step in range(max_new_tokens):
             logits = self.forward(seqs).logits[:, -1]

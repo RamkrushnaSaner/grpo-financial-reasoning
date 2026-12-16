@@ -36,19 +36,63 @@ def greedy_answers(policy, prompts: List[torch.Tensor], greedy_kw: dict) -> List
         with torch.no_grad():
             out = policy.model.generate(prompts[0], pad_token_id=tok.pad_token_id, **greedy_kw)
         return [(tok.decode(out[0, plen:], skip_special_tokens=True), int(out.shape[1] - plen))]
-    width = max(p.shape[1] for p in prompts)
-    ids = torch.full((len(prompts), width), tok.pad_token_id, dtype=prompts[0].dtype,
-                     device=prompts[0].device)
-    mask = torch.zeros_like(ids)
-    for i, p in enumerate(prompts):
-        ids[i, width - p.shape[1]:] = p[0]
-        mask[i, width - p.shape[1]:] = 1
+    ids, mask, width = _left_pad(prompts, tok.pad_token_id)
     with torch.no_grad():
         out = policy.model.generate(ids, attention_mask=mask, pad_token_id=tok.pad_token_id,
                                     **greedy_kw)
     ends = true_lengths(out, width, policy.stop_token_ids())
     return [(tok.decode(out[i, width:end], skip_special_tokens=True), int(end - width))
             for i, end in enumerate(ends)]
+
+
+def sampled_answers(policy, prompts: List[torch.Tensor], k: int,
+                    sample_kw: dict) -> List[List[str]]:
+    """``k`` sampled answers for each prompt, all in one ``generate`` call.
+
+    Each prompt's left-padded row is repeated ``k`` times, prompt by prompt (rows
+    ``[p0, p0, ..., p1, p1, ...]``, expanded here rather than by
+    ``num_return_sequences`` so the order is explicit), and every answer is cut at its
+    first stop token, as in ``greedy_answers``.
+    """
+    tok = policy.tokenizer
+    ids, mask, width = _left_pad(prompts, tok.pad_token_id)
+    ids, mask = ids.repeat_interleave(k, dim=0), mask.repeat_interleave(k, dim=0)
+    with torch.no_grad():
+        out = policy.model.generate(ids, attention_mask=mask, pad_token_id=tok.pad_token_id,
+                                    **sample_kw)
+    ends = true_lengths(out, width, policy.stop_token_ids())
+    texts = [tok.decode(out[i, width:end], skip_special_tokens=True) for i, end in enumerate(ends)]
+    return [texts[j * k:(j + 1) * k] for j in range(len(prompts))]
+
+
+def _left_pad(prompts: List[torch.Tensor], pad_id: int):
+    """Prompts (``[1, L]`` ids) as one left-padded batch: ids, attention mask, width."""
+    width = max(p.shape[1] for p in prompts)
+    ids = torch.full((len(prompts), width), pad_id, dtype=prompts[0].dtype,
+                     device=prompts[0].device)
+    mask = torch.zeros_like(ids)
+    for i, p in enumerate(prompts):
+        ids[i, width - p.shape[1]:] = p[0]
+        mask[i, width - p.shape[1]:] = 1
+    return ids, mask, width
+
+
+def sample_stats(task, sample: dict, texts: List[str]) -> dict:
+    """What a question's sampled answers add to its record.
+
+    ``n_correct``/``pass_at_1``/``pass_at_k`` are lenient (with the parser fallback), as
+    before; ``n_correct_strict``/``pass_at_1_strict``/``pass_at_k_strict`` count only
+    answers that are correct AND in the ``Answer: <number>`` format, the primary metric.
+    ``samples_strict`` keeps each answer's strict verdict in order, so the score from
+    the first ``k' < k`` samples can be computed later (``grpo.stats.question_scores``).
+    """
+    k = len(texts)
+    c = int(sum(bool(task.is_correct(t, sample)) for t in texts))
+    strict = [int(bool(task.is_correct_strict(t, sample))) for t in texts]
+    cs = sum(strict)
+    return dict(n_correct=c, pass_at_1=pass_at_k(k, c, 1), pass_at_k=pass_at_k(k, c, k),
+                n_correct_strict=cs, pass_at_1_strict=pass_at_k(k, cs, 1),
+                pass_at_k_strict=pass_at_k(k, cs, k), samples_strict=strict)
 
 
 def evaluate(policy, task, cfg, *, n: Optional[int] = None, k: Optional[int] = None,
@@ -58,15 +102,20 @@ def evaluate(policy, task, cfg, *, n: Optional[int] = None, k: Optional[int] = N
 
     Returns summary metrics (``acc_strict``, the primary metric; ``acc_overall``,
     lenient; ``acc_<subgroup>``, ``n_<subgroup>``, ``format``, ``mean_len``,
-    ``pass@1``, ``pass@k``) plus ``records``: one dict per question (index,
-    subgroup, correct, correct_strict, format, tokens, text and, for the first
-    ``evaluation.k_questions`` questions with k > 0, n_correct / pass@1 / pass@k).
+    ``pass@1``, ``pass@k`` and their strict versions ``pass@1_strict``,
+    ``pass@k_strict``) plus ``records``: one dict per question (index, subgroup,
+    correct, correct_strict, format, tokens, text and, for the first
+    ``evaluation.k_questions`` questions with k > 0, the counts of ``sample_stats``).
+    ``pass@1_strict`` is the sampled strict accuracy: the share of the policy's own
+    samples that are strictly correct, averaged over questions.
 
     Decoding comes from ``evaluation.decoding``, never from training's
     ``sampling``, so changing how training explores cannot move the yardstick.
     Sampling for pass@k is seeded with ``evaluation.seed`` at the start, so the
     sampled numbers do not depend on how much randomness was used before, nor on
-    the training seed.
+    the training seed. With ``evaluation.batch_size`` > 1, greedy answers are batched
+    and so are samples (``batch_size // k`` questions per call); the draws are then
+    another reproducible sample of the same distribution, not those of batch size 1.
 
     With ``progress_path``, the records and the RNG state are saved there every
     ``evaluation.save_every`` questions; an interrupted evaluation with the same
@@ -107,6 +156,17 @@ def evaluate(policy, task, cfg, *, n: Optional[int] = None, k: Optional[int] = N
         samples = [task[idx] for idx in indices[start:end]]
         prompts = [build_prompt_ids(policy, task.messages(s)) for s in samples]
         answers = greedy_answers(policy, prompts, greedy_kw)
+        drawn = {}
+        if k and bs > 1:
+            # Several questions' samples per call: batch_size answers at most, so
+            # batch_size // k questions. The random numbers come from the evaluation's
+            # seeded stream in order, so the draws are reproducible and resumable, but
+            # they are not the draws of one question per call (batch size 1).
+            per_call = max(1, bs // k)
+            for s0 in range(start, min(end, k_n), per_call):
+                s1 = min(s0 + per_call, end, k_n)
+                drawn.update(zip(range(s0, s1), sampled_answers(
+                    policy, prompts[s0 - start:s1 - start], k, sample_kw), strict=True))
         for j, idx, s, pids, (text, n_tokens) in zip(range(start, end), indices[start:end],
                                                      samples, prompts, answers, strict=True):
             rec = dict(index=int(idx), subgroup=task.subgroup(s),
@@ -114,15 +174,15 @@ def evaluate(policy, task, cfg, *, n: Optional[int] = None, k: Optional[int] = N
                        correct_strict=bool(task.is_correct_strict(text, s)),
                        format=bool(task.follows_format(text)),
                        tokens=n_tokens, text=text)
-            if k and j < k_n:                   # per question, in order: the same draws
-                plen = pids.shape[1]
-                with torch.no_grad():
-                    sm = policy.model.generate(pids, num_return_sequences=k,
-                                               pad_token_id=tok.pad_token_id, **sample_kw)
-                c = int(sum(task.is_correct(tok.decode(sm[i, plen:], skip_special_tokens=True),
-                                            s) for i in range(k)))
-                rec.update(n_correct=c, pass_at_1=pass_at_k(k, c, 1),
-                           pass_at_k=pass_at_k(k, c, k))
+            if k and j < k_n:
+                if bs == 1:                     # per question, in order: the original draws
+                    plen = pids.shape[1]
+                    with torch.no_grad():
+                        sm = policy.model.generate(pids, num_return_sequences=k,
+                                                   pad_token_id=tok.pad_token_id, **sample_kw)
+                    drawn[j] = [tok.decode(sm[i, plen:], skip_special_tokens=True)
+                                for i in range(k)]
+                rec.update(sample_stats(task, s, drawn[j]))
             records.append(rec)
             if j < show:
                 log(f"  [{s['question'][:44]}... gt={s.get('answer')}]\n  {text[:170]}")
@@ -156,5 +216,8 @@ def summarize_records(records: list, k: int, eval_sec: float = 0.0) -> dict:
         out["pass@1"] = float(np.mean([r["pass_at_1"] for r in sampled]))
         out[f"pass@{k}"] = float(np.mean([r["pass_at_k"] for r in sampled]))
         out["n_sampled"] = len(sampled)
+        if all("pass_at_1_strict" in r for r in sampled):
+            out["pass@1_strict"] = float(np.mean([r["pass_at_1_strict"] for r in sampled]))
+            out[f"pass@{k}_strict"] = float(np.mean([r["pass_at_k_strict"] for r in sampled]))
     out["records"] = records
     return out

@@ -224,6 +224,31 @@ def test_batched_evaluation_matches_one_at_a_time(tiny_qwen, tmp_path):
             [(r["text"], r["tokens"]) for r in ref["records"]], bs
 
 
+def test_batched_samples_belong_to_their_own_question(tiny_qwen, tmp_path):
+    """On the real Qwen2 path, batched sampling at a temperature near zero reproduces each
+    question's greedy answer k times: the padding, the mask and the grouping of the k
+    draws per question are right."""
+    import torch
+
+    from grpo.algorithm import build_prompt_ids, decoding_kwargs
+    from grpo.data import build_task
+    from grpo.evaluation.heldout import greedy_answers, sampled_answers
+    name, _, _ = tiny_qwen
+    cfg = _cfg(tmp_path, name).with_overrides({"evaluation.decoding.temperature": 1e-4})
+    policy, task = load_policy(cfg.model), build_task(cfg.task)
+    with torch.no_grad():
+        for key, w in policy.model.named_parameters():
+            if "layers" in key and "norm" not in key and "lora" not in key and w.dim() == 2:
+                w.mul_(8)
+    prompts = [build_prompt_ids(policy, task.messages(task[i])) for i in task.eval_indices(6)]
+    dec = cfg.evaluation.decoding
+    greedy = [t for t, _ in greedy_answers(policy, prompts, decoding_kwargs(dec, sample=False))]
+    assert len(set(greedy)) > 2                      # a mix-up of questions would show
+    torch.manual_seed(0)
+    drawn = sampled_answers(policy, prompts, 3, decoding_kwargs(dec, sample=True))
+    assert drawn == [[g] * 3 for g in greedy]
+
+
 def test_precision_study_measures_and_resumes(tiny_qwen, tmp_path, monkeypatch):
     import grpo.precision as pr
     name, _, _ = tiny_qwen
