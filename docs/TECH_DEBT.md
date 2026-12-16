@@ -16,7 +16,9 @@ on average (KL 0.02–0.03). Three seeds per config detect a difference of
 15 seeds per config. *Action:* before A3, make the comparison sensitive enough:
 train longer, so that training's effect clears the noise; or use more seeds;
 or use a measure with less evaluation noise (sampled accuracy over several
-answers per question).
+answers per question). The sampled strict accuracy exists (2026-12-16);
+`notebooks/sampled_eval_t4.ipynb` measures whether it shows training more
+steadily than greedy accuracy, on the three noise-floor models.
 
 **A3. The reward has a known loophole.** `correct_graded` parses the last
 number when the `Answer:` tag is missing, so correctness can be earned without

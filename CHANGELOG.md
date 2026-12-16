@@ -73,6 +73,28 @@ settings.
   or a saved adapter under the config's evaluation settings (cached by the
   settings and the adapter's hash; resumable), so saved adapters can be
   re-scored without retraining.
+- Sampled strict accuracy (roadmap step 1b): every sampled answer now gets a
+  strict verdict too (`samples_strict`, in order; `n_correct_strict`,
+  `pass_at_1_strict` per question), and the evaluation reports `pass@1_strict`,
+  the share of the policy's own samples that are correct and in the required
+  format. The comparison table shows it with a paired bootstrap interval. It
+  averages over the luck of single answers, and it measures what GRPO optimises.
+- pass@k samples are batched too when `evaluation.batch_size` > 1
+  (`batch_size // k` questions per call, rows expanded prompt by prompt). They are
+  a reproducible, resumable draw from the same distribution, but not the draws of
+  one question per call, so such evaluations get their own label
+  (`experiment.eval_fingerprint`). At batch size 1 the evaluation is unchanged,
+  checked record by record against the previous code.
+- `grpo.stats.question_scores`, `paired_change` and `stability` measure how
+  steadily a score shows training: the mean change across seeds ÷ its sd
+  (signal-to-noise), and one run's change ÷ its measurement noise (z).
+- `notebooks/sampled_eval_t4.ipynb` re-scores the base model and the three
+  noise-floor models (no retraining) with 8 samples on all 200 questions. It
+  compares greedy and sampled strict accuracy (at 1, 2, 4 and 8 samples) by both
+  measures; the sampled score is adopted only if it wins on both. It also checks
+  batched against one-per-call samples, and that the greedy answers reproduce.
+- The tiny test model expands `num_return_sequences` prompt by prompt, as
+  Hugging Face does (it tiled the batch before; identical for one prompt).
 - `notebooks/batched_eval_t4.ipynb` checks batching on a T4 (~30 min): the 200
   questions one at a time, then in batches of 8, 16, 32 and 64, answer by
   answer against it (`grpo.stats.answer_agreement`), and the full `base.yaml`
