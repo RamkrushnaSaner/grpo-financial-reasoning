@@ -95,6 +95,20 @@ settings.
   batched against one-per-call samples, and that the greedy answers reproduce.
 - The tiny test model expands `num_return_sequences` prompt by prompt, as
   Hugging Face does (it tiled the batch before; identical for one prompt).
+- The sampled strict accuracy is the primary metric (T4, 2026-12-16,
+  docs/RESULTS.md). Re-scoring the three noise-floor models showed training
+  as +23.2 ± 2.0 pp of sampled strict accuracy (23.2% → 46.5%; signal-to-noise
+  11.7 across seeds, z 12.3 within a run) against +2.7 ± 2.8 pp of greedy
+  strict accuracy (1.0 and 1.1). `base.yaml` samples 8 answers for all 200
+  questions (`run6.yaml` keeps pass@6). The comparison's verdict and the
+  summary table use the sampled strict accuracy with a paired z-test over
+  questions (`grpo.stats.paired_mean_test`), with greedy strict accuracy next
+  to it; configs without samples keep greedy strict accuracy. Batched samples
+  agreed with one-per-call samples (z = 0.12), and the re-scored models
+  reproduced their greedy answers 200/200.
+- Correction: the noise-floor write-up said 60 steps "barely move the policy"
+  from a KL of 0.02–0.03. That KL is per token (about 1.2 nats per answer),
+  and the sampled strict accuracy doubled; only greedy accuracy barely moved.
 - `notebooks/batched_eval_t4.ipynb` checks batching on a T4 (~30 min): the 200
   questions one at a time, then in batches of 8, 16, 32 and 64, answer by
   answer against it (`grpo.stats.answer_agreement`), and the full `base.yaml`

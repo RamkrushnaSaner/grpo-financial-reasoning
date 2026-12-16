@@ -31,7 +31,8 @@ def test_diagnose_runs_every_measurement_on_the_cpu_model(tmp_path):
 
 
 def test_estimate_uses_the_config_group_size_and_pass_at_k_cost():
-    cfg = load_config("configs/base.yaml")
+    cfg = load_config("configs/base.yaml", {"evaluation.k": 6, "evaluation.k_questions": 60,
+                                            "evaluation.batch_size": 1})
     speed = [dict(group_size=6, sec_per_step=20.0, sec_per_rollout=12.0),
              dict(group_size=12, sec_per_step=35.0, sec_per_rollout=22.0)]
     est = estimate_minutes(cfg, speed, {"config": {"sec_per_question": 6.0}})

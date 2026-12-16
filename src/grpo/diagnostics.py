@@ -193,7 +193,9 @@ def evaluation_decoding_effect(policy, task, cfg, n: int = 30) -> Dict[str, obje
 
 
 def estimate_minutes(cfg, speed: List[dict], eval_effect: Optional[dict]) -> Dict[str, object]:
-    """Wall-clock estimate for ``grpo run`` of this config on this hardware."""
+    """Wall-clock estimate for ``grpo run`` of this config on this hardware. The
+    evaluation part assumes one question per call; with ``evaluation.batch_size`` > 1
+    the evaluation is faster (on a T4, 64 per call: 19x for greedy answers)."""
     by_g = {r["group_size"]: r for r in speed}
     ev = cfg.evaluation
     out: Dict[str, object] = {}

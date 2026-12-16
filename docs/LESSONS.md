@@ -43,6 +43,7 @@ Bugs 13 and 14 were found while building the first repository; 15–19 during th
 6. **"GRPO narrows the pass@1↔pass@G gap."** In run 6 it widened by 1.4 pp. Inside the noise, but the prediction was not confirmed.
 7. **"A4 shows the trained model answering correctly."** It chose the right formula (one year, not ten) but computed 4.8 × 1.06 = 5.184 instead of 5.088; the ±$0.10 tolerance around the label 5.09 scored it correct.
 8. **"+26.7 pp at 4.1 SE; 1-step at 3.3 SE."** The SE was that of a single proportion. Paired, the overall gain is significant under any pairing of questions (McNemar p ≤ 0.011); the 1-step and 2-step gains are not established on their own (p up to 0.096).
+9. **"60 steps barely move the float32 policy (KL 0.02–0.03)."** That KL is per token, about 1.2 nats over a 47-token answer. Re-scored with 8 samples per question, the same three runs doubled the share of the policy's own answers that are strictly correct (23.2% → 46.5%, +23.2 ± 2.0 pp) while greedy accuracy moved +2.7 ± 2.8 pp. Greedy decoding reads only the most likely answer, which was already right where the model could be right; GRPO had made the right answers far more probable.
 
 ## Principles that came out of this
 

@@ -8,25 +8,16 @@ marked **fixed** were resolved in v2.0.0 and are listed so the history is clear.
 
 (A1, first the untested GPU path and then the choice of weight precision, is fixed: see the table at the end.)
 
-**A2. Three seeds cannot resolve the differences training produces.** The
-noise floor (2026-12-15, docs/RESULTS.md) is an sd of 2.75 pp of strict
-accuracy between seeds of `base.yaml`, while 60 steps move accuracy by +2.7 pp
-on average (KL 0.02–0.03). Three seeds per config detect a difference of
-8.5 pp with 80% power and a 3 pp difference 18% of the time; 3 pp needs about
-15 seeds per config. *Action:* before A3, make the comparison sensitive enough:
-train longer, so that training's effect clears the noise; or use more seeds;
-or use a measure with less evaluation noise (sampled accuracy over several
-answers per question). The sampled strict accuracy exists (2026-12-16);
-`notebooks/sampled_eval_t4.ipynb` measures whether it shows training more
-steadily than greedy accuracy, on the three noise-floor models.
+(A2, three seeds unable to resolve the effect of training, is fixed by the
+sampled strict accuracy: see the table at the end.)
 
 **A3. The reward has a known loophole.** `correct_graded` parses the last
 number when the `Answer:` tag is missing, so correctness can be earned without
 the output contract; in Run 6 format compliance fell 61.7% → 20.0%.
 `configs/gated.yaml` (`correct_gated`) closes it but has never been trained.
-*Action:* `grpo sweep configs/base.yaml configs/gated.yaml` with the design
-A2 settles; at three seeds and 60 steps the comparison would almost surely
-find nothing.
+*Action:* `grpo sweep configs/base.yaml configs/gated.yaml --seeds 1 2 3`,
+compared on the sampled strict accuracy: three seeds per config detect a
+difference of about 6 pp (sd 2.0 pp across seeds), 4 seeds about 5 pp.
 
 **A4. Projections rounded to one decimal count as wrong.** The relative
 tolerance (fixed in 2.1, below) accepts answers within 0.5% of the label, so
@@ -117,6 +108,7 @@ numbers; its provenance note lists them.
 | No way to measure seed noise | `grpo sweep ... --seeds` and `make noise-floor`: mean, sd and range across seeds; seeds share one baseline via `evaluation.seed` |
 | The noise floor had not been measured (A2 before 2026-12-15) | `notebooks/noise_floor_t4.ipynb` on a T4: sd 2.75 pp of strict accuracy across seeds 1–3 of `base.yaml` in float32; what that implies is the new A2 |
 | The base-model evaluation cache ignored `model.dtype`: float32, float16 and bfloat16 shared one baseline (found in the 2026-12-15 review; no reported result affected) | `model.dtype` is in `EVAL_KEYS`, left out of the hash at `auto` so older caches stay valid; tested in `test_evaluation.py` and end to end in `test_cli.py`, and a mutation |
+| Three seeds could not resolve the differences training produces (A2 until 2026-12-16): on greedy strict accuracy the sd across seeds was 2.75 pp for an effect of +2.7 pp | The sampled strict accuracy (8 samples per question, all 200 questions) is the primary metric: on the noise-floor models it showed training as +23.2 ± 2.0 pp (signal-to-noise 11.7 against 1.0), so three seeds detect about 6 pp (docs/RESULTS.md) |
 | The held-out evaluation answered one question per `generate` call: 13.6 min for the base model on a T4, longer than training | `evaluation.batch_size` (left-padded batches; 64 in `base.yaml`): on a T4 all 200 answers identical to one at a time at every size tried, greedy part 8.0 → 0.4 min, full evaluation 5.7 min (docs/RESULTS.md) |
 | The format bonus was paid for the tag alone ("The Answer: is 7 then 8"), from which the strict parser reads no answer | `task.strict_format`: the format reward and metric need an `Answer: <number>` the strict parser reads, so they agree with `correct_gated` and strict accuracy |
 | The parser read "Answer: 1,234.50" as 1, and an answer with a Unicode minus ("−5.2") or a minus before the dollar sign ("-$5.2") as positive | thousands separators, U+2212 and similar minus signs, and "-$" are read correctly; `task.legacy_parser` keeps Run 6's parser |

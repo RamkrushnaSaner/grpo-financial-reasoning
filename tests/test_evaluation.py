@@ -585,8 +585,38 @@ def test_comparison_reports_sampled_strict_accuracy_paired():
                      samples_strict=[1] * round(p * 4) + [0] * (4 - round(p * 4)))
                 for i, p in enumerate(p1s)]
         return summarize_records(recs, k=4)
-    before, after = ev([0.25] * 30), ev([0.75] * 30)
-    assert (before["pass@1_strict"], after["pass@1_strict"]) == (0.25, 0.75)
-    row = next(r for r in compare(before, after)["rows"] if r["key"] == "pass@1_strict")
-    assert row["label"] == "Sampled strict accuracy" and row["test"] == "paired bootstrap"
-    assert row["delta_pp"] == pytest.approx(50.0) and row["verdict"] == "significant"
+    before = ev([0.25] * 30)
+    after = ev([0.75] * 25 + [0.5] * 5)
+    assert (before["pass@1_strict"], after["pass@1_strict"]) == (0.25, pytest.approx(0.7083333))
+    comp = compare(before, after)
+    assert [r["key"] for r in comp["rows"]][:2] == ["pass@1_strict", "acc_strict"]  # primary first
+    row = comp["rows"][0]
+    assert row["label"] == "Sampled strict accuracy (primary)" and row["test"] == "paired z"
+    assert row["delta_pp"] == pytest.approx(45.833, abs=1e-3) and row["verdict"] == "significant"
+    assert row["ci_low"] < row["delta_pp"] < row["ci_high"] and row["p_value"] < 1e-6
+    assert comp["rows"][1]["label"] == "Greedy strict accuracy"          # no longer primary
+    assert comp["verdict"].startswith("GRPO improved sampled strict accuracy by +45.8 pp")
+    assert "paired z-test over 30 questions" in comp["verdict"]
+    text = format_comparison(comp)
+    assert "PRIMARY METRIC: sampled strict accuracy" in text
+    line = next(ln for ln in text.splitlines() if ln.startswith(" Sampled strict accuracy"))
+    assert "70.8%" in line and "p=" in line and "95% CI [" in line and "significant" in line
+    # no change: the verdict says so, on the sampled score
+    flat = compare(before, ev([0.25] * 29 + [0.5]))
+    assert flat["verdict"].startswith("No significant sampled strict accuracy change")
+
+
+def test_paired_mean_test_matches_the_normal_approximation():
+    import math
+
+    from grpo.stats import paired_mean_test
+    before, after = [0.0, 0.25, 0.5, 0.25], [0.5, 0.25, 1.0, 0.5]
+    t = paired_mean_test(before, after)
+    d = [0.5, 0.0, 0.5, 0.25]
+    se = (sum((x - 0.3125) ** 2 for x in d) / 3) ** 0.5 / 2
+    assert t["mean"] == pytest.approx(0.3125) and t["se"] == pytest.approx(se)
+    assert t["p_value"] == pytest.approx(math.erfc(0.3125 / se / math.sqrt(2)))
+    assert t["ci_low"] == pytest.approx(0.3125 - 1.96 * se) and t["n"] == 4
+    assert paired_mean_test([0.5, 0.5], [0.5, 0.5])["p_value"] == 1.0
+    with pytest.raises(ValueError):
+        paired_mean_test([0.1], [0.2])
