@@ -24,8 +24,8 @@ src/grpo/
   algorithm/
     advantages.py      ADVANTAGES: group_std
     losses.py          LOSSES: grpo (+ k3_kl)
-    rollout.py         prompt ids, group sampling, stop handling, mask, per-token log-probs
-    step.py            grpo_step: one update for one question
+    rollout.py         prompt ids, group sampling (one question or B at once), stop handling, mask, per-token log-probs
+    step.py            grpo_step: one update for one question; grpo_batch_step: one update for B
   model.py             Policy (adapter state machine), MODEL_LOADERS: hf_lora, tiny
   testing.py           the tiny CPU model and tokenizer behind the "tiny" loader
   training.py          the training loop, telemetry, fingerprinted checkpoint
@@ -84,6 +84,18 @@ task[qi] ──> task.messages ──> build_prompt_ids ──> generate_group (
                                                          │
    training.rollout_telemetry(task, result) ──> metrics.jsonl
 ```
+
+With `training.questions_per_step` B > 1, `grpo_batch_step` takes B scheduled
+questions at once: `generate_groups` samples all B·G answers in one left-padded
+`generate` call and returns each question's group in the one-question layout;
+each group is rewarded and given advantages as above, and groups whose
+advantage is `None` are left out. Each remaining group's loss is divided by the
+number of such groups and backpropagated in turn, so one optimizer step applies
+the mean of their gradients (memory holds one group's graph at a time). A
+non-finite loss or gradient in any group skips the whole update. The step's
+telemetry is the mean over the B questions; `metrics.jsonl` records the list of
+questions and how many had a learning signal (`informative`). B = 1 calls
+`grpo_step` unchanged.
 
 ## Interfaces
 

@@ -152,7 +152,20 @@ MUTATIONS = [
     ("batching allowed with a repetition penalty", "src/grpo/config.py",
      "_require(self.batch_size == 1 or (self.decoding.repetition_penalty == 1.0",
      "_require(True or (self.decoding.repetition_penalty == 1.0"),
-    ("batched evaluation pads on the right", "src/grpo/evaluation/heldout.py",
+    ("a batched update sums its questions' gradients", "src/grpo/algorithm/step.py",
+     "(loss / len(work)).backward()", "loss.backward()"),
+    ("questions without signal dilute a batched update", "src/grpo/algorithm/step.py",
+     "(loss / len(work)).backward()", "(loss / len(prompts)).backward()"),
+    ("batched rollouts keep the prompt padding", "src/grpo/algorithm/rollout.py",
+     "rows = out[j * group_size:(j + 1) * group_size, width - plen:]",
+     "rows = out[j * group_size:(j + 1) * group_size, :]"),
+    ("batched rollouts grouped by draw, not by question", "src/grpo/algorithm/rollout.py",
+     "    ids = ids.repeat_interleave(group_size, dim=0)\n    mask = mask.repeat_interleave("
+     "group_size, dim=0)", "    ids = ids.repeat(group_size, 1)\n    mask = mask.repeat("
+     "group_size, 1)"),
+    ("step telemetry reports the first question only", "src/grpo/training.py",
+     "    if len(tels) == 1:\n        return tels[0]", "    if True:\n        return tels[0]"),
+    ("batched evaluation pads on the right", "src/grpo/algorithm/rollout.py",
      "        ids[i, width - p.shape[1]:] = p[0]\n        mask[i, width - p.shape[1]:] = 1",
      "        ids[i, :p.shape[1]] = p[0]\n        mask[i, :p.shape[1]] = 1"),
     ("batched answer runs on past its stop token", "src/grpo/evaluation/heldout.py",
@@ -184,8 +197,11 @@ MUTATIONS = [
     ("dtypes counted by tensor", "src/grpo/experiment.py",
      "part[key] = part.get(key, 0) + p.numel()", "part[key] = part.get(key, 0) + 1"),
     ("stop detection uses only the tokenizer EOS", "src/grpo/algorithm/step.py",
-     "lengths = true_lengths(seqs, plen, stop_ids)",
-     "lengths = true_lengths(seqs, plen, policy.tokenizer.eos_token_id)"),
+     "    lengths = true_lengths(seqs, plen, stop_ids)\n    texts = [",
+     "    lengths = true_lengths(seqs, plen, policy.tokenizer.eos_token_id)\n    texts = ["),
+    ("batched stop detection uses only the tokenizer EOS", "src/grpo/algorithm/step.py",
+     "        lengths = true_lengths(seqs, plen, stop_ids)\n        texts = [",
+     "        lengths = true_lengths(seqs, plen, policy.tokenizer.eos_token_id)\n        texts = ["),
 ]
 
 

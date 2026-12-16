@@ -30,7 +30,7 @@ from typing import Dict, List, Optional
 import numpy as np
 import torch
 
-from .algorithm import StepResult, build_prompt_ids, grpo_step
+from .algorithm import StepResult, build_prompt_ids, grpo_batch_step
 from .config import fingerprint_of
 from .evaluation.heldout import evaluate
 from .rewards import CompositeReward, build_reward, partial_mass
@@ -128,6 +128,22 @@ def rollout_telemetry(task, res: StepResult, sample: dict, reward: CompositeRewa
         mean_len=float(np.mean(res.completion_lengths)),
         comp_var=reward.component_variance(res.breakdown),
     )
+
+
+def _mean_telemetry(tels: List[Dict]) -> Dict:
+    """One step's telemetry over its questions: the mean of each measurement (entropy
+    over the groups that were scored; component variances per component). One
+    question's telemetry is returned as it is."""
+    if len(tels) == 1:
+        return tels[0]
+    out: Dict = {}
+    for key in tels[0]:
+        if key == "comp_var":
+            out[key] = {c: float(np.mean([t[key][c] for t in tels])) for c in tels[0][key]}
+        else:
+            vals = [t[key] for t in tels if t[key] is not None]
+            out[key] = float(np.mean(vals)) if vals else None
+    return out
 
 
 def summarize_history(hist: Dict[str, list], window: int) -> Dict[str, float]:
@@ -228,19 +244,25 @@ def train(policy, task, cfg, run_dir, log=None) -> dict:
 
     if curve_every and start == 0:
         curve_point(0)
+    B = cfg.training.questions_per_step
+    schedule = task.schedule(steps * B, cfg.training.schedule_seed)
     t0 = time.time()
-    for step, qi in enumerate(task.schedule(steps, cfg.training.schedule_seed)):
+    for step in range(steps):
         if step < start:
             continue
-        sample = task[qi]
-        prompt_ids = build_prompt_ids(policy, task.messages(sample))
-        res = grpo_step(policy, prompt_ids, sample, reward, optimizer, cfg)
-        tel = rollout_telemetry(task, res, sample, reward, cfg)
-        record = dict(step=step + 1, question=qi, skipped=float(res.skipped),
+        qis = schedule[step * B:(step + 1) * B]
+        batch = [task[qi] for qi in qis]
+        prompts = [build_prompt_ids(policy, task.messages(s)) for s in batch]
+        res = grpo_batch_step(policy, prompts, batch, reward, optimizer, cfg)
+        tel = _mean_telemetry([rollout_telemetry(task, g, s, reward, cfg)
+                               for g, s in zip(res.groups, batch, strict=True)])
+        record = dict(step=step + 1, question=qis[0] if B == 1 else list(qis),
+                      skipped=float(res.skipped),
                       nonfinite=float(res.nonfinite), loss=res.loss,
                       grad_norm=res.grad_norm, kl=res.kl, clip_frac=res.clip_frac,
                       ratio_dev=res.ratio_dev, **{k: v for k, v in tel.items() if k != "comp_var"},
-                      **{f"var_{k}": v for k, v in tel["comp_var"].items()})
+                      **{f"var_{k}": v for k, v in tel["comp_var"].items()},
+                      **({"informative": res.informative} if B > 1 else {}))
         metrics.write(record)
         records.append(record)
         for k, v in record.items():

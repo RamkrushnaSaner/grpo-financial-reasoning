@@ -35,6 +35,49 @@ def decoding_kwargs(decoding, *, sample: bool) -> Dict[str, object]:
     return kw
 
 
+def left_pad(prompts: List[torch.Tensor], pad_id: int):
+    """Prompts (``[1, L]`` ids) as one left-padded batch: ids, attention mask, width.
+    Left, so every row's continuation starts right after its own prompt."""
+    width = max(p.shape[1] for p in prompts)
+    ids = torch.full((len(prompts), width), pad_id, dtype=prompts[0].dtype,
+                     device=prompts[0].device)
+    mask = torch.zeros_like(ids)
+    for i, p in enumerate(prompts):
+        ids[i, width - p.shape[1]:] = p[0]
+        mask[i, width - p.shape[1]:] = 1
+    return ids, mask, width
+
+
+def generate_groups(policy, prompts: List[torch.Tensor], group_size: int,
+                    sampling) -> List[Tuple[torch.Tensor, int]]:
+    """Several questions' groups in ONE ``generate`` call: the prompts left-padded and
+    masked, each row repeated ``group_size`` times, question by question.
+
+    Each group comes back in the one-question layout of ``generate_group``: its own
+    prompt without padding, then the answers, cut to the group's longest answer. So
+    lengths, masks and log-probabilities downstream are computed exactly as for one
+    question. One prompt is generated exactly as ``generate_group`` does.
+    """
+    if len(prompts) == 1:
+        return [generate_group(policy, prompts[0], group_size, sampling)]
+    pad = policy.tokenizer.pad_token_id
+    ids, mask, width = left_pad(prompts, pad)
+    ids = ids.repeat_interleave(group_size, dim=0)
+    mask = mask.repeat_interleave(group_size, dim=0)
+    policy.model.eval()
+    with torch.no_grad():
+        out = policy.model.generate(ids, attention_mask=mask, pad_token_id=pad,
+                                    **decoding_kwargs(sampling, sample=True))
+    stop_ids = policy.stop_token_ids()
+    groups = []
+    for j, p in enumerate(prompts):
+        plen = p.shape[1]
+        rows = out[j * group_size:(j + 1) * group_size, width - plen:]   # drop the padding
+        end = max(true_lengths(rows, plen, stop_ids))
+        groups.append((rows[:, :end].contiguous(), plen))
+    return groups
+
+
 def generate_group(policy, prompt_ids: torch.Tensor, group_size: int,
                    sampling) -> Tuple[torch.Tensor, int]:
     """Sample the whole group in ONE batched call (generation is most of the

@@ -16,7 +16,7 @@ from typing import Callable, List, Optional, Tuple, Union
 import numpy as np
 import torch
 
-from ..algorithm import build_prompt_ids, decoding_kwargs, true_lengths
+from ..algorithm import build_prompt_ids, decoding_kwargs, left_pad, true_lengths
 from ..stats import pass_at_k
 from ..utils import load_json, rng_state, save_json_atomic, set_rng_state, set_seed
 
@@ -36,7 +36,7 @@ def greedy_answers(policy, prompts: List[torch.Tensor], greedy_kw: dict) -> List
         with torch.no_grad():
             out = policy.model.generate(prompts[0], pad_token_id=tok.pad_token_id, **greedy_kw)
         return [(tok.decode(out[0, plen:], skip_special_tokens=True), int(out.shape[1] - plen))]
-    ids, mask, width = _left_pad(prompts, tok.pad_token_id)
+    ids, mask, width = left_pad(prompts, tok.pad_token_id)
     with torch.no_grad():
         out = policy.model.generate(ids, attention_mask=mask, pad_token_id=tok.pad_token_id,
                                     **greedy_kw)
@@ -55,7 +55,7 @@ def sampled_answers(policy, prompts: List[torch.Tensor], k: int,
     first stop token, as in ``greedy_answers``.
     """
     tok = policy.tokenizer
-    ids, mask, width = _left_pad(prompts, tok.pad_token_id)
+    ids, mask, width = left_pad(prompts, tok.pad_token_id)
     ids, mask = ids.repeat_interleave(k, dim=0), mask.repeat_interleave(k, dim=0)
     with torch.no_grad():
         out = policy.model.generate(ids, attention_mask=mask, pad_token_id=tok.pad_token_id,
@@ -63,18 +63,6 @@ def sampled_answers(policy, prompts: List[torch.Tensor], k: int,
     ends = true_lengths(out, width, policy.stop_token_ids())
     texts = [tok.decode(out[i, width:end], skip_special_tokens=True) for i, end in enumerate(ends)]
     return [texts[j * k:(j + 1) * k] for j in range(len(prompts))]
-
-
-def _left_pad(prompts: List[torch.Tensor], pad_id: int):
-    """Prompts (``[1, L]`` ids) as one left-padded batch: ids, attention mask, width."""
-    width = max(p.shape[1] for p in prompts)
-    ids = torch.full((len(prompts), width), pad_id, dtype=prompts[0].dtype,
-                     device=prompts[0].device)
-    mask = torch.zeros_like(ids)
-    for i, p in enumerate(prompts):
-        ids[i, width - p.shape[1]:] = p[0]
-        mask[i, width - p.shape[1]:] = 1
-    return ids, mask, width
 
 
 def sample_stats(task, sample: dict, texts: List[str]) -> dict:

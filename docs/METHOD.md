@@ -8,7 +8,7 @@ $$\mathcal{J}(\theta)=\mathbb{E}\Big[\frac{1}{G}\sum_{i=1}^{G}\frac{1}{|o_i|}\su
 
 | term | meaning | implementation |
 |---|---|---|
-| $o_1..o_G$ | G completions of one question, sampled from $\pi_\theta$ itself (temperature 1, no top-p, top-k or repetition filter: on-policy) | `grpo.algorithm.rollout.generate_group` (one batched call; every decoding setting explicit, `decoding_kwargs`) |
+| $o_1..o_G$ | G completions of one question, sampled from $\pi_\theta$ itself (temperature 1, no top-p, top-k or repetition filter: on-policy) | `grpo.algorithm.rollout.generate_group` (one batched call; every decoding setting explicit, `decoding_kwargs`); `generate_groups` samples B questions' groups in one left-padded call |
 | $r_i$ | reward for completion i | `grpo.rewards.CompositeReward.score_group` (built from `reward.components`) |
 | $\hat A_i=(r_i-\bar r)/\sigma_r$ | group-relative advantage; `None` if σ≈0 | `grpo.algorithm.advantages.group_advantages` (registered as `group_std`) |
 | $\sum_t$ over completion tokens | score the model's own words only, positions `plen-1 .. L-2` | `grpo.algorithm.rollout.completion_mask`, `true_lengths` |
@@ -17,6 +17,7 @@ $$\mathcal{J}(\theta)=\mathbb{E}\Big[\frac{1}{G}\sum_{i=1}^{G}\frac{1}{|o_i|}\su
 | $\mathbb{D}_{KL}\approx e^{\delta}-\delta-1$ | k3 estimator, δ = log π_ref − log π_θ, always ≥ 0 | `grpo.algorithm.losses.k3_kl` |
 | $1/\lvert o_i\rvert$ | length normalisation | `grpo.algorithm.losses.grpo_loss` |
 | update | LoRA parameters only, gradient-norm clipped, AdamW | `grpo.algorithm.step.grpo_step` |
+| $\mathbb{E}_q$ over questions | each update averages the gradients of B questions (`training.questions_per_step`); questions whose group has no learning signal are left out of the average | `grpo.algorithm.step.grpo_batch_step` (B = 1 is `grpo_step`) |
 
 The refactor into these modules did not change the update: `tests/test_algorithm.py::test_update_matches_the_original_implementation` checks loss, KL, clip fraction and the updated weights against values recorded from the pre-refactor code (exact on the recording machine; within float32 noise on other CPUs).
 
@@ -25,6 +26,8 @@ The refactor into these modules did not change the update: `tests/test_algorithm
 The policy-gradient theorem gives ∇J = E[(R − b)∇log π_θ] for any baseline b that does not depend on the sampled answer, because E[b∇log π_θ] = b∇Σπ_θ = b∇1 = 0. Subtracting b leaves the gradient unbiased and lowers its variance. PPO learns b with a value network. GRPO uses the mean reward of the G attempts at the same question — a Monte-Carlo estimate of exactly that quantity, for free.
 
 **Cost:** a noisier baseline than a trained critic, and every token in a completion receives the same advantage.
+
+**Several questions per update.** The objective is an expectation over questions as well as answers. With one question per update, each step's gradient estimates it from a single question, so the step's direction depends heavily on which question came up. With B questions (`training.questions_per_step`), the update is the mean of their per-question GRPO gradients; the mean of B independent estimates has 1/B of the variance of one. A question whose G answers all scored the same has no advantage (the estimator returns `None`, and with one question the step is skipped), so it is left out of the mean rather than counted as a zero that shrinks the step: the size of the step does not depend on how many questions happened to be too easy or too hard (DAPO's dynamic sampling also drops such questions, and samples new ones until the batch is full). Each update still uses fresh on-policy samples, so `training.steps` still counts updates, and each update sees B times as many questions.
 
 **At μ = 1** (one update per group, as in DeepSeekMath and TRL's default), the rollout policy and the policy being updated are the same weights, so ρ = 1 and the clip never binds. The gradient is then $\hat A_i\nabla\log\pi_\theta$ plus the KL pull: REINFORCE with the group mean as baseline. The loss *value* is about β × KL (advantages average to zero), so it is not a progress metric.
 
@@ -61,7 +64,7 @@ The four reward "arms" of the original project are combinations of these: `binar
 | sequence advantage on every token | **GRPO** | crude, unbiased |
 | LoRA on a frozen base (float32 since 2.1; Run 6: 4-bit) | simplification | restricted policy space; with 4-bit, quantisation noise (on a T4 it also changed 19 of 20 greedy answers and was slower) |
 | reference by restoring pristine LoRA tensors | simplification | exact: LoRA B = 0 *is* the base model |
-| one question per step | simplification | noisier gradient than a batch of questions |
+| one question per update (`training.questions_per_step: 1`, still the `base.yaml` default) | simplification | noisier gradient than a batch of questions; B > 1 is the batched form, pending its T4 test (roadmap step 2) |
 | gradient checkpointing off | simplification | required by adapter toggling |
 | graded reward, λ bound, gated component | ours | |
 | format reward at 10:1 | ours | anti-hacking constraint |

@@ -244,7 +244,7 @@ def test_interrupted_run_resumes_and_matches_an_uninterrupted_one(tmp_path, monk
 
     class Disconnect(Exception):
         pass
-    real, calls = training.grpo_step, {"n": 0}
+    real, calls = training.grpo_batch_step, {"n": 0}
 
     def dying(*args, **kwargs):
         calls["n"] += 1
@@ -254,7 +254,7 @@ def test_interrupted_run_resumes_and_matches_an_uninterrupted_one(tmp_path, monk
     common = ["--set", "training.checkpoint_every=2", "--no-probes"]
     main(["run", SMOKE, "--set", f"experiment.output_dir={tmp_path / 'ref'}", *common])
     out = tmp_path / "out"
-    monkeypatch.setattr(training, "grpo_step", dying)
+    monkeypatch.setattr(training, "grpo_batch_step", dying)
     with pytest.raises(Disconnect):
         main(["run", SMOKE, "--set", f"experiment.output_dir={out}", *common])
     monkeypatch.undo()

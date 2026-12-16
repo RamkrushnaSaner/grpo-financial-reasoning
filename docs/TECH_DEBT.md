@@ -32,11 +32,13 @@ decimals rather than loosen the tolerance.
 
 ## B. Method limitations (deliberately unchanged; extension points exist)
 
-**B1. One question per update.** Each optimizer step uses 6 answers to one
-question, so the gradient is noisy (DeepSeekMath trains on large batches of
-questions). A batched trainer would accumulate `grpo_step` losses over several
-questions before `optimizer.step()`; the change belongs in
-`grpo/training.py` (the step already separates rollout, loss and update).
+**B1. One question per update.** Each optimizer step in `base.yaml` uses the
+answers to one question, so the gradient is noisy (DeepSeekMath trains on large
+batches of questions). `training.questions_per_step` (B) now averages the
+gradients of B questions per update (`grpo_batch_step`, roadmap step 2; B = 1
+is the old step bit for bit). It stays at 1 in `base.yaml` until
+`notebooks/batched_training_t4.ipynb` shows on a T4 how much a larger B gains
+per update and what it costs in time.
 
 **B2. Dividing by the group std amplifies tiny differences.** In a group where
 every answer is wrong, the format bonus or tiny partial credits become
@@ -79,9 +81,10 @@ adapter swapping) and sequences are scored one at a time; generation is most of
 the wall-clock. Fine for 0.5B on a T4; a larger model needs a different
 reference-policy mechanism. Held-out greedy answers are batched
 (`evaluation.batch_size: 64` in `base.yaml`; on a T4, identical answers and
-8.0 → 0.4 min). pass@k sampling still runs one question per call (about 5.3 of
-the evaluation's 5.7 minutes), and training generates one question's group per
-call (roadmap step 2).
+8.0 → 0.4 min), and so are the samples since step 1b. Training with
+`training.questions_per_step` B > 1 samples the B questions' groups in one call
+(B·G rows); scoring them for the update is still one group at a time, which keeps
+memory at one group's graph.
 
 **C4. The adapter is a raw tensor file** (`adapter.pt`), loadable by
 `Policy.load_adapter` only. Using it elsewhere needs a conversion to a peft
