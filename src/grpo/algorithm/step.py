@@ -1,4 +1,4 @@
-"""One GRPO update for one question.
+"""One GRPO update for one question (``grpo_step``) or for several (``grpo_batch_step``).
 
     1 rollouts      sample G answers from the current policy
     2 rewards       score each answer (the reward function is given)
@@ -20,7 +20,14 @@ import torch
 
 from .advantages import ADVANTAGES
 from .losses import LOSSES
-from .rollout import completion_mask, generate_group, per_token_logps, stopped, true_lengths
+from .rollout import (
+    completion_mask,
+    generate_group,
+    generate_groups,
+    per_token_logps,
+    stopped,
+    true_lengths,
+)
 
 
 @dataclass
@@ -105,3 +112,112 @@ def _nonfinite(result: StepResult, optimizer) -> StepResult:
     optimizer.zero_grad()
     result.loss, result.nonfinite = None, True
     return result
+
+
+@dataclass
+class BatchResult:
+    """One update over several questions: each question's group (``groups``, with its
+    texts, rewards and entropy; ``loss`` None when the group carried no signal) and the
+    update's own numbers, averaged over the groups that took part."""
+    groups: List[StepResult]
+    loss: Optional[float] = None        # mean of the informative groups' losses
+    kl: float = 0.0
+    clip_frac: float = 0.0
+    ratio_dev: float = 0.0
+    grad_norm: Optional[float] = None
+    nonfinite: bool = False
+    informative: int = 0                # groups whose rewards differed (the others skipped)
+
+    @property
+    def skipped(self) -> bool:
+        """No group carried a signal, so no update was attempted."""
+        return self.loss is None and not self.nonfinite
+
+    @property
+    def texts(self) -> List[str]:
+        return self.groups[0].texts
+
+
+def grpo_batch_step(policy, prompts: List[torch.Tensor], samples: List[dict], reward,
+                    optimizer, cfg) -> BatchResult:
+    """One GRPO update over ``len(prompts)`` questions (``training.questions_per_step``).
+
+    All answers are sampled in one call (``generate_groups``). Each question's group is
+    scored and its advantages computed exactly as in ``grpo_step``; groups whose
+    rewards are all equal carry no signal and are left out. The update's gradient is
+    the MEAN of the informative groups' gradients (each group's loss is the original
+    GRPO loss for that question), accumulated group by group so only one group's
+    graph is in memory at a time; then one clip and one optimizer step per inner
+    epoch. If any group's loss or the gradient is not finite, no update is applied.
+    One question is ``grpo_step`` exactly.
+    """
+    if len(prompts) == 1:
+        r = grpo_step(policy, prompts[0], samples[0], reward, optimizer, cfg)
+        return BatchResult(groups=[r], loss=r.loss, kl=r.kl, clip_frac=r.clip_frac,
+                           ratio_dev=r.ratio_dev, grad_norm=r.grad_norm, nonfinite=r.nonfinite,
+                           informative=int(r.loss is not None))
+    algo = cfg.algorithm
+    advantage_fn = ADVANTAGES.get(algo.advantage)
+    loss_fn = LOSSES.get(algo.loss)
+    stop_ids = policy.stop_token_ids()
+    out = BatchResult(groups=[])
+    work = []                                   # (seqs, mask, logp_ref, logp_old, adv)
+    for (seqs, plen), sample in zip(generate_groups(policy, prompts, algo.group_size,
+                                                    cfg.sampling), samples, strict=True):
+        lengths = true_lengths(seqs, plen, stop_ids)
+        texts = [policy.tokenizer.decode(seqs[i, plen:lengths[i]], skip_special_tokens=True)
+                 for i in range(algo.group_size)]
+        totals, rows = reward.score_group(texts, sample)
+        g = StepResult(loss=None, texts=texts, rewards=totals, breakdown=rows,
+                       completion_lengths=[L - plen for L in lengths],
+                       truncated=[not s for s in stopped(seqs, plen, stop_ids)])
+        out.groups.append(g)
+        adv = advantage_fn(torch.tensor(totals, device=policy.device, dtype=torch.float32))
+        if adv is None:
+            continue
+        mask = completion_mask(algo.group_size, seqs.shape[1], plen, lengths, policy.device)
+        logp_ref = per_token_logps(policy, seqs, use_adapter=False)
+        logp_old, entropy = per_token_logps(policy, seqs, use_adapter=True, with_entropy=True)
+        g.entropy = float(entropy[mask > 0].mean()) if mask.any() else None
+        work.append((g, seqs, mask, logp_ref, logp_old.detach(), adv))
+    out.informative = len(work)
+    if not work:
+        return out                                                          # skip
+
+    policy.model.train()
+    for epoch in range(algo.mu):
+        optimizer.zero_grad()
+        losses, kls, clips = [], [], []
+        for g, seqs, mask, logp_ref, logp_old, adv in work:
+            logp_new = per_token_logps(policy, seqs, use_adapter=True, requires_grad=True)
+            if epoch == 0:
+                with torch.no_grad():
+                    dev = (torch.exp(logp_new - logp_old) - 1.0).abs()
+                    out.ratio_dev = max(out.ratio_dev,
+                                        float(dev[mask > 0].max()) if mask.any() else 0.0)
+            loss, kl, clip = loss_fn(logp_new, logp_old, logp_ref, adv, mask,
+                                     epsilon=algo.epsilon, beta=algo.beta)
+            if not torch.isfinite(loss):
+                return _batch_nonfinite(out, optimizer)
+            (loss / len(work)).backward()              # the mean of the groups' gradients
+            losses.append(loss.item())
+            kls.append(kl)
+            clips.append(clip)
+            g.loss = loss.item()
+        out.grad_norm = float(torch.nn.utils.clip_grad_norm_(
+            policy.trainable_parameters(), cfg.training.grad_clip))
+        if not torch.isfinite(torch.tensor(out.grad_norm)):
+            return _batch_nonfinite(out, optimizer)
+        optimizer.step()
+        out.loss = sum(losses) / len(losses)
+        out.kl, out.clip_frac = sum(kls) / len(kls), sum(clips) / len(clips)
+    return out
+
+
+def _batch_nonfinite(out: BatchResult, optimizer) -> BatchResult:
+    """All or nothing: one group's NaN/inf stops the whole update (see ``_nonfinite``)."""
+    optimizer.zero_grad()
+    out.loss, out.nonfinite = None, True
+    for g in out.groups:
+        g.loss = None
+    return out

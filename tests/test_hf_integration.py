@@ -249,6 +249,29 @@ def test_batched_samples_belong_to_their_own_question(tiny_qwen, tmp_path):
     assert drawn == [[g] * 3 for g in greedy]
 
 
+def test_batched_training_rollouts_match_one_question_rollouts(tiny_qwen, tmp_path):
+    """On the real Qwen2 path, training rollouts for several questions in one call
+    (left-padded prompts of different lengths, real attention) come back exactly as each
+    question's own rollouts at a temperature near zero: same tokens, same layout."""
+    import torch
+
+    from grpo.algorithm import build_prompt_ids, generate_group, generate_groups
+    from grpo.data import build_task
+    name, _, _ = tiny_qwen
+    cfg = _cfg(tmp_path, name).with_overrides({"sampling.temperature": 1e-4})
+    policy, task = load_policy(cfg.model), build_task(cfg.task)
+    with torch.no_grad():
+        for key, w in policy.model.named_parameters():
+            if "layers" in key and "norm" not in key and "lora" not in key and w.dim() == 2:
+                w.mul_(8)
+    prompts = [build_prompt_ids(policy, task.messages(task[i])) for i in task.schedule(5, 3)]
+    assert len({p.shape[1] for p in prompts}) > 1                    # really padded
+    alone = [generate_group(policy, p, 3, cfg.sampling) for p in prompts]
+    together = generate_groups(policy, prompts, 3, cfg.sampling)
+    for (a, pa), (b, pb) in zip(alone, together, strict=True):
+        assert pa == pb and torch.equal(a, b)
+
+
 def test_precision_study_measures_and_resumes(tiny_qwen, tmp_path, monkeypatch):
     import grpo.precision as pr
     name, _, _ = tiny_qwen

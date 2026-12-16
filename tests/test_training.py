@@ -225,7 +225,7 @@ class _Disconnect(Exception):
 
 def _dies_after(n_steps):
     import grpo.training as training
-    real, calls = training.grpo_step, {"n": 0}
+    real, calls = training.grpo_batch_step, {"n": 0}
 
     def step(*args, **kwargs):
         calls["n"] += 1
@@ -248,7 +248,7 @@ def _same(a, b):
 def _interrupted_run(tmp_path, monkeypatch, cfg, after=7):
     import grpo.training as training
     run_dir = tmp_path / "run"
-    monkeypatch.setattr(training, "grpo_step", _dies_after(after))
+    monkeypatch.setattr(training, "grpo_batch_step", _dies_after(after))
     with pytest.raises(_Disconnect):
         train(tiny_policy(), TASK, cfg, run_dir, log=lambda *a: None)
     monkeypatch.undo()
@@ -385,7 +385,7 @@ def test_interrupted_training_resumes_its_progress_chart(tmp_path, monkeypatch):
     import grpo.training as training
     cfg = _curve_cfg(tmp_path)
     run_dir = tmp_path / "run"
-    monkeypatch.setattr(training, "grpo_step", _dies_after(7))
+    monkeypatch.setattr(training, "grpo_batch_step", _dies_after(7))
     with pytest.raises(_Disconnect):
         train(tiny_policy(), CURVE_TASK, cfg, run_dir, log=lambda *a: None)
     monkeypatch.undo()
@@ -415,3 +415,27 @@ def test_progress_chart_settings_key_the_training_cache_only_when_on(tmp_path):
     with pytest.raises(ConfigError, match="curve_n"):
         on.with_overrides({"evaluation.curve_n": 7})                # more than evaluation.n
     off.with_overrides({"evaluation.curve_n": 7})                   # chart off: not checked
+
+
+# ---------------------------------------------------------------- several questions per step
+def test_training_with_several_questions_per_step(tmp_path):
+    """B = 2: step k trains on questions 2k and 2k+1 of the fixed schedule (steps * B
+    long), and records them with how many of their groups carried a signal."""
+    cfg = _ckpt_cfg(tmp_path, steps=4, questions_per_step=2, checkpoint_every=0)
+    result = train(tiny_policy(), TASK, cfg, tmp_path / "run", log=lambda *a: None)
+    records = read_metrics(tmp_path / "run" / "metrics.jsonl")
+    schedule = TASK.schedule(8, cfg.training.schedule_seed)
+    assert [r["question"] for r in records] == [schedule[i:i + 2] for i in (0, 2, 4, 6)]
+    assert all(0 <= r["informative"] <= 2 for r in records)
+    assert len(result["history"]["informative"]) == 4 and result["summary"]["steps"] == 4
+
+
+def test_interrupted_batched_training_resumes_bit_for_bit(tmp_path, monkeypatch):
+    """B = 2, killed after 7 of 8 steps (checkpoints after 3 and 6): the resumed run ends
+    with the adapter, history and metrics of an uninterrupted one."""
+    cfg = _ckpt_cfg(tmp_path, questions_per_step=2)
+    run_dir = _interrupted_run(tmp_path, monkeypatch, cfg)
+    logs, policy = [], tiny_policy()
+    result = train(policy, TASK, cfg, run_dir, log=logs.append)
+    assert any("resumed from the checkpoint after step 6/8" in m for m in logs)
+    _assert_matches_uninterrupted(tmp_path, cfg, policy, result, run_dir)

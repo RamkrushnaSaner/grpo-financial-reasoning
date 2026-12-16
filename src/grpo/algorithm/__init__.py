@@ -7,12 +7,15 @@ from .rollout import (
     completion_mask,
     decoding_kwargs,
     generate_group,
+    generate_groups,
+    left_pad,
     per_token_logps,
     stopped,
     true_lengths,
 )
-from .step import StepResult, grpo_step
+from .step import BatchResult, StepResult, grpo_batch_step, grpo_step
 
-__all__ = ["ADVANTAGES", "LOSSES", "StepResult", "build_prompt_ids", "completion_mask",
-           "decoding_kwargs", "generate_group", "group_advantages", "grpo_loss", "grpo_step",
-           "k3_kl", "per_token_logps", "stopped", "true_lengths"]
+__all__ = ["ADVANTAGES", "LOSSES", "BatchResult", "StepResult", "build_prompt_ids",
+           "completion_mask", "decoding_kwargs", "generate_group", "generate_groups",
+           "group_advantages", "grpo_batch_step", "grpo_loss", "grpo_step", "k3_kl",
+           "left_pad", "per_token_logps", "stopped", "true_lengths"]

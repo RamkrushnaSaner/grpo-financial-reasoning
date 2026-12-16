@@ -182,7 +182,10 @@ class SamplingConfig:
 
 @dataclass(frozen=True)
 class TrainingConfig:
-    steps: int = 60                   # one question per step
+    steps: int = 60                   # optimizer updates
+    questions_per_step: int = 1       # B: questions per update (G answers each); the update is
+                                      # the mean of their GRPO gradients. 1 = the original
+                                      # one-question update. A run sees steps * B questions
     lr: float = 1.0e-5
     grad_clip: float = 1.0
     schedule_seed: int = 1234         # fixed question order shared by every run (paired runs)
@@ -194,6 +197,7 @@ class TrainingConfig:
 
     def __post_init__(self) -> None:
         _require(self.steps >= 1, "training.steps must be >= 1")
+        _require(self.questions_per_step >= 1, "training.questions_per_step must be >= 1")
         _require(self.lr > 0.0, "training.lr must be > 0")
         _require(self.window >= 1, "training.window must be >= 1")
         _require(self.max_nonfinite_steps >= 0, "training.max_nonfinite_steps must be >= 0")
@@ -285,7 +289,7 @@ class Config:
 RESUME_ONLY = ("training.checkpoint_every", "evaluation.save_every")
 # Settings added after results were cached, at the value that reproduces the behaviour from
 # before they existed: left out of the fingerprint at that value, so those caches stay valid.
-OMITTED_AT = {"model.dtype": "auto", "evaluation.batch_size": 1}
+OMITTED_AT = {"model.dtype": "auto", "evaluation.batch_size": 1, "training.questions_per_step": 1}
 
 
 def fingerprint_of(cfg: "Config", keys: Iterable[str], extra: Optional[dict] = None) -> str:
