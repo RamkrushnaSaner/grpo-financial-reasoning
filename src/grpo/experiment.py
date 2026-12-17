@@ -299,7 +299,10 @@ def run_pipeline(cfg: Config, *, config_path: Optional[str] = None, probes: Opti
     if train_result.get("curve"):
         plot_curve(train_result["curve"], str(run_dir / "curve.png"))
     plot_before_after(before, after, str(run_dir / "before_after.png"),
-                      f"Before vs after {cfg.training.steps} GRPO steps (n={after['n']})")
+                      f"Before vs after {cfg.training.steps} GRPO updates"
+                      + (f" of {cfg.training.questions_per_step} questions"
+                         if cfg.training.questions_per_step > 1 else "")
+                      + f" (n={after['n']})")
 
     probes_text = None
     use_probes = cfg.evaluation.probes if probes is None else probes

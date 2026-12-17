@@ -64,7 +64,7 @@ The four reward "arms" of the original project are combinations of these: `binar
 | sequence advantage on every token | **GRPO** | crude, unbiased |
 | LoRA on a frozen base (float32 since 2.1; Run 6: 4-bit) | simplification | restricted policy space; with 4-bit, quantisation noise (on a T4 it also changed 19 of 20 greedy answers and was slower) |
 | reference by restoring pristine LoRA tensors | simplification | exact: LoRA B = 0 *is* the base model |
-| one question per update (`training.questions_per_step: 1`, still the `base.yaml` default) | simplification | noisier gradient than a batch of questions; B > 1 is the batched form, pending its T4 test (roadmap step 2) |
+| 8 questions per update (`training.questions_per_step: 8` in `base.yaml`; `run6.yaml`: 1) | **GRPO** | a batch of questions per update, as in DeepSeekMath (which uses far larger batches); on a T4, 8 questions beat one at the same number of updates (docs/RESULTS.md) |
 | gradient checkpointing off | simplification | required by adapter toggling |
 | graded reward, λ bound, gated component | ours | |
 | format reward at 10:1 | ours | anti-hacking constraint |

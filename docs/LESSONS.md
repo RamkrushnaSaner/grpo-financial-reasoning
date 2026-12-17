@@ -44,6 +44,7 @@ Bugs 13 and 14 were found while building the first repository; 15–19 during th
 7. **"A4 shows the trained model answering correctly."** It chose the right formula (one year, not ten) but computed 4.8 × 1.06 = 5.184 instead of 5.088; the ±$0.10 tolerance around the label 5.09 scored it correct.
 8. **"+26.7 pp at 4.1 SE; 1-step at 3.3 SE."** The SE was that of a single proportion. Paired, the overall gain is significant under any pairing of questions (McNemar p ≤ 0.011); the 1-step and 2-step gains are not established on their own (p up to 0.096).
 9. **"60 steps barely move the float32 policy (KL 0.02–0.03)."** That KL is per token, about 1.2 nats over a 47-token answer. Re-scored with 8 samples per question, the same three runs doubled the share of the policy's own answers that are strictly correct (23.2% → 46.4%, +23.2 ± 2.0 pp) while greedy accuracy moved +2.7 ± 2.8 pp. Greedy decoding reads only the most likely answer, which was already right where the model could be right; GRPO had made the right answers far more probable.
+10. **"Eight questions per update lift greedy accuracy by 10 points."** That was seed 1 (56.5% → 66.5%, the highest greedy score so far). Seeds 2 and 3 gained 5.5 and 6.0 points, and against one question per update the greedy difference is +4.5 pp (95% CI −1.5 to +10.5, p = 0.10): not shown. The sampled strict gain held (seed 1: 53.2%; three seeds: 53.5% ± 0.6). One seed's best metric is where its luck shows most.
 
 ## Principles that came out of this
 
@@ -54,3 +55,4 @@ Bugs 13 and 14 were found while building the first repository; 15–19 during th
 - **Mutation-test the tests.** Three of twelve reintroduced bugs initially passed the suite.
 - **Quote the error bar with the number, for the right n, and pair what is paired.**
 - **Check that every label can be derived from its own question.** A generator bug is invisible to every metric that trusts the labels.
+- **Fix the decision rule before the run, and count the cost both ways.** Eight questions per update were adopted by a Welch test chosen in advance, and were judged per update; per minute of training, one question per update run longer did nearly as well on one seed.

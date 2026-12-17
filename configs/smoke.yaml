@@ -1,5 +1,6 @@
-# ~5 minutes on a T4. Exercises every pipeline stage on the real model; the
-# numbers are meaningless. Run this before any long job.
+# A few minutes on a T4. Exercises every pipeline stage on the real model,
+# including base.yaml's 8 questions per update (so memory is checked at the real
+# batch size); the numbers are meaningless. Run this before any long job.
 extends: base.yaml
 
 sampling:

@@ -32,11 +32,16 @@ def test_diagnose_runs_every_measurement_on_the_cpu_model(tmp_path):
 
 def test_estimate_uses_the_config_group_size_and_pass_at_k_cost():
     cfg = load_config("configs/base.yaml", {"evaluation.k": 6, "evaluation.k_questions": 60,
-                                            "evaluation.batch_size": 1})
+                                            "evaluation.batch_size": 1,
+                                            "training.questions_per_step": 1})
     speed = [dict(group_size=6, sec_per_step=20.0, sec_per_rollout=12.0),
              dict(group_size=12, sec_per_step=35.0, sec_per_rollout=22.0)]
     est = estimate_minutes(cfg, speed, {"config": {"sec_per_question": 6.0}})
     assert est["training"] == pytest.approx(60 * 20.0 / 60)
+    # B questions per update: B steps' worth of questions (an upper bound, see the docstring)
+    batched = estimate_minutes(cfg.with_overrides({"training.questions_per_step": 8}), speed,
+                               {"config": {"sec_per_question": 6.0}})
+    assert batched["training"] == pytest.approx(8 * est["training"])
     # 200 greedy questions at 6 s, plus pass@6 on the first 60 at one group's sampling
     assert est["one_evaluation"] == pytest.approx((200 * 6.0 + 60 * 12.0) / 60)
     assert est["run_without_baseline"] == pytest.approx(20 + 2 * est["one_evaluation"])
