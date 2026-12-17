@@ -36,14 +36,14 @@ decimals rather than loosen the tolerance.
 
 **B2. Dividing by the group std amplifies tiny differences.** In a group where
 every answer is wrong, the format bonus or tiny partial credits become
-full-size advantages. Alternative estimators (e.g. mean-centring only, as in
-Dr. GRPO) can be registered in `grpo/algorithm/advantages.py` and selected with
-`algorithm.advantage`.
+full-size advantages. `algorithm.advantage: group_mean` (mean-centring only, as in
+Dr. GRPO) exists since roadmap step 3; `base.yaml` keeps `group_std` until
+`notebooks/objective_t4.ipynb` compares `configs/unbiased.yaml` on a T4.
 
 **B3. Per-answer length normalisation has a known length bias** (long wrong
-answers are penalised less per token). Token-level or constant normalisation
-can be registered in `grpo/algorithm/losses.py` and selected with
-`algorithm.loss`. No length blow-up was observed (mean length fell 57 → 47).
+answers are penalised less per token). `algorithm.loss_normalisation: token`
+(DAPO) or `constant` (Dr. GRPO) exist since step 3; `base.yaml` keeps `answer`
+until the same comparison. No length blow-up was observed (mean length fell 57 → 47).
 
 **B4. Every token gets the same advantage.** Shared arithmetic errors (probe A3)
 never discriminate within a group, so GRPO has no signal to fix them.
@@ -54,6 +54,12 @@ never discriminate within a group, so GRPO has no signal to fix them.
 **B6. No abstention.** Every training question is answerable, so "cannot
 determine" always gets the lowest reward in its group (probe D1 fabricated a
 number). Matters only if the task should include unanswerable questions.
+
+**B7. The k3 KL term pulls in the wrong direction.** Differentiating k3 gives the
+gradient of the forward KL(ref ‖ π), not of the KL(π ‖ ref) the objective names
+(checked exactly in `tests/test_objective.py`). `algorithm.kl_estimator: k2`
+follows KL(π ‖ ref) since step 3; `base.yaml` keeps k3, as DeepSeekMath does,
+until the same comparison.
 
 ## C. Measurement and engineering
 

@@ -64,11 +64,16 @@ reward:                       # weighted sum; only within-group differences matt
 
 algorithm:
   group_size: 6               # G answers sampled per question
-  advantage: group_std        # (r - mean) / std within the group
+  advantage: group_std        # (r - mean) / std within the group; group_mean: r - mean (Dr. GRPO)
   loss: grpo                  # clipped surrogate - beta * k3 KL, length-normalised per answer
   epsilon: 0.2                # clip range (inert at mu = 1 without dropout)
   beta: 0.04                  # KL coefficient
   mu: 1                       # inner epochs per rollout group
+  loss_normalisation: answer  # token weights: 1/|answer| then the mean over answers (GRPO; long
+                              # answers' tokens weigh less); token (DAPO) or constant (Dr. GRPO)
+  kl_estimator: k3            # the KL term's gradient: k3 (GRPO) follows the forward KL(ref || pi);
+                              # k2 follows KL(pi || ref), the KL in the objective. The logged KL
+                              # is k3's value either way
 
 sampling:                     # training rollouts: on-policy, i.e. drawn from the policy itself
   temperature: 1.0            # with no filter, because the loss scores answers with the

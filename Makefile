@@ -21,7 +21,7 @@ validate:           ## reward properties + GRPO math checks (CPU, seconds)
 check:              ## full pipeline on the tiny CPU model (seconds; numbers meaningless)
 	grpo run configs/cpu_smoke.yaml
 
-mutation:           ## reintroduce every historical bug; the suite must fail for each (~25 min)
+mutation:           ## reintroduce every historical bug; the suite must fail for each (~40 min)
 	python tools/mutation_test.py
 
 smoke:              ## GPU, a few minutes: every stage on the real model
