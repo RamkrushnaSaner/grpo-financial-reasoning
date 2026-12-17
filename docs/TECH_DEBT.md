@@ -37,13 +37,17 @@ decimals rather than loosen the tolerance.
 **B2. Dividing by the group std amplifies tiny differences.** In a group where
 every answer is wrong, the format bonus or tiny partial credits become
 full-size advantages. `algorithm.advantage: group_mean` (mean-centring only, as in
-Dr. GRPO) exists since roadmap step 3; `base.yaml` keeps `group_std` until
-`notebooks/objective_t4.ipynb` compares `configs/unbiased.yaml` on a T4.
+Dr. GRPO) exists since roadmap step 3. On a T4, `configs/unbiased.yaml` (this
+and the B3 and B7 corrections, β = 0.04) was 5.1 pp worse than `base.yaml` (48.4%
+± 1.1 against 53.5% ± 0.6, p = 0.005) with 41% less KL, so `base.yaml` keeps
+`group_std`. Not yet separated: the corrections themselves, or the KL pull, which
+at the same β is relatively 2-3x stronger with mean-centred advantages.
 
 **B3. Per-answer length normalisation has a known length bias** (long wrong
 answers are penalised less per token). `algorithm.loss_normalisation: token`
-(DAPO) or `constant` (Dr. GRPO) exist since step 3; `base.yaml` keeps `answer`
-until the same comparison. No length blow-up was observed (mean length fell 57 → 47).
+(DAPO) or `constant` (Dr. GRPO) exist since step 3; in the same comparison wrong
+answers became 1.7 tokens shorter (p = 0.03), but the arm was worse overall, so
+`base.yaml` keeps `answer`. No length blow-up was observed (mean length fell 57 → 47).
 
 **B4. Every token gets the same advantage.** Shared arithmetic errors (probe A3)
 never discriminate within a group, so GRPO has no signal to fix them.
@@ -59,7 +63,7 @@ number). Matters only if the task should include unanswerable questions.
 gradient of the forward KL(ref ‖ π), not of the KL(π ‖ ref) the objective names
 (checked exactly in `tests/test_objective.py`). `algorithm.kl_estimator: k2`
 follows KL(π ‖ ref) since step 3; `base.yaml` keeps k3, as DeepSeekMath does,
-until the same comparison.
+after the same comparison (B2).
 
 ## C. Measurement and engineering
 

@@ -1,5 +1,7 @@
 # Roadmap step 3: base.yaml with the three known biases of the GRPO objective
-# removed. NOT YET VALIDATED by a T4 run (notebooks/objective_t4.ipynb).
+# removed. Tested on a T4 (2026-12-17, docs/RESULTS.md): WORSE than base.yaml at
+# beta 0.04, 48.4% +/- 1.1 against 53.5% +/- 0.6 sampled strict accuracy (-5.1 pp,
+# Welch p = 0.005, three seeds each), with 41% less KL. Not adopted.
 #   - advantage group_mean (Dr. GRPO): A = r - mean, in reward units. group_std
 #     divides by the group's spread, so a near-miss among wrong answers (+0.1)
 #     got the same push as a right answer among wrong ones (+1).

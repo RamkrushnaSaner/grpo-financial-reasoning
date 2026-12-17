@@ -39,7 +39,7 @@ Each is a setting in `algorithm`, off in `base.yaml` (which is GRPO as published
 
 **3. The KL term's gradient** (`kl_estimator: k2`). The k3 *value* $e^{\delta}-\delta-1$ is an unbiased estimate of $\mathrm{KL}(\pi_\theta\Vert\pi_{ref})$ at a token's state, but differentiating it gives $(1-\pi_{ref}/\pi_\theta)\nabla\log\pi_\theta$, whose expectation over on-policy tokens is $\nabla\mathrm{KL}(\pi_{ref}\Vert\pi_\theta)$: the forward KL, which pulls the policy back toward every token the reference would say. The objective names the reverse KL, which pushes it away from tokens the reference would not say. $w\,(\log\pi_\theta-\log\pi_{ref})^2/2$ with $w=\pi_\theta/\pi_{old}$ held constant has expected gradient $\nabla\mathrm{KL}(\pi_\theta\Vert\pi_{ref})$, on- and off-policy. The two differ most where the policy has moved far from the reference; on a five-token example the tests enumerate, they push one token in opposite directions. The logged KL is k3's value with either setting. Both are per-token KLs at the visited states: neither includes how changing the policy changes which states are visited.
 
-With `group_mean`, $\beta$ is in reward units per nat of an answer's KL, as in the textbook objective $\mathbb{E}[r]-\beta\,\mathrm{KL}$; since advantages are no longer scaled up to unit spread, the KL pull at $\beta=0.04$ is relatively two to three times as strong as in `base.yaml`.
+With `group_mean`, $\beta$ is in reward units per nat of an answer's KL, as in the textbook objective $\mathbb{E}[r]-\beta\,\mathrm{KL}$; since advantages are no longer scaled up to unit spread, the KL pull at $\beta=0.04$ is relatively two to three times as strong as in `base.yaml`. On a T4 the three corrections together at $\beta=0.04$ learned less (48.4% against 53.5% sampled strict accuracy, three seeds each) with 41% less KL, and were not adopted (docs/RESULTS.md); whether the corrections or the stronger relative pull cost the accuracy is not yet separated.
 
 **At μ = 1** (one update per group, as in DeepSeekMath and TRL's default), the rollout policy and the policy being updated are the same weights, so ρ = 1 and the clip never binds. The gradient is then $\hat A_i\nabla\log\pi_\theta$ plus the KL pull: REINFORCE with the group mean as baseline. The loss *value* is about β × KL (advantages average to zero), so it is not a progress metric.
 
@@ -69,10 +69,10 @@ The four reward "arms" of the original project are combinations of these: `binar
 
 | component | label | note |
 |---|---|---|
-| group sampling, group-relative advantage | **GRPO** | the defining idea; the division by the group's spread is biased (`advantage: group_mean`; under test) |
+| group sampling, group-relative advantage | **GRPO** | the defining idea; the division by the group's spread is biased (`advantage: group_mean`; with the other two corrections and β = 0.04, 5.1 pp worse on a T4) |
 | clipped surrogate | **GRPO** | inherited from PPO |
-| KL to a frozen reference, k3 estimator | **GRPO** | as in DeepSeekMath; its gradient is the forward KL's (`kl_estimator: k2` follows the reverse KL; under test, `unbiased.yaml`) |
-| length-normalised token loss | **GRPO** | the original form; has a known length bias (`loss_normalisation: token` or `constant`; under test) |
+| KL to a frozen reference, k3 estimator | **GRPO** | as in DeepSeekMath; its gradient is the forward KL's (`kl_estimator: k2` follows the reverse KL; tested in `unbiased.yaml`, not adopted) |
+| length-normalised token loss | **GRPO** | the original form; has a known length bias (`loss_normalisation: token` or `constant`; tested in `unbiased.yaml`, not adopted) |
 | sequence advantage on every token | **GRPO** | crude, unbiased |
 | LoRA on a frozen base (float32 since 2.1; Run 6: 4-bit) | simplification | restricted policy space; with 4-bit, quantisation noise (on a T4 it also changed 19 of 20 greedy answers and was slower) |
 | reference by restoring pristine LoRA tensors | simplification | exact: LoRA B = 0 *is* the base model |

@@ -22,6 +22,7 @@ Every number here comes from an executed run. Runs used **different evaluation s
 | learning curve | `base.yaml` for 120 steps (seed 1) with the progress chart every 10 steps | 120 | 200 | 160 | Tesla T4, 2026-12-16; below |
 | 8 questions per update | `base.yaml` with `training.questions_per_step: 8` (seed 1), progress chart every 10 updates | 60 updates | 200 | 160 | Tesla T4, 2026-12-16; below |
 | 8 questions per update, three seeds | seeds 2 and 3 of the same, compared with one question per update; adopted in `base.yaml` | 60 updates | 200 | 160 | Tesla T4, 2026-12-17; below |
+| corrected objective | `configs/unbiased.yaml` (mean-centred advantages, every token weighted alike, k2 KL gradient), seeds 1–3, against the three 8-question `base.yaml` runs; not adopted | 60 updates | 200 | 160 | Tesla T4, 2026-12-17; below |
 
 ---
 
@@ -210,6 +211,22 @@ Untrained model: 23.2% sampled, 56.5% greedy strict (the same evaluation for all
 - **Steadier runs, probably.** The sd across seeds of sampled strict accuracy was 0.6 points with 8 questions per update against 2.0 with one, as averaging 8 questions' gradients predicts. With three runs a side this is suggestive only (variance ratio 11.7, one-sided F-test p = 0.08; the 95% interval of the batched sd is 0.3 to 3.6 points). If it holds, three seeds per config detect about 2 points instead of about 6 (80% power, two-sided 5%): the next comparisons will tell.
 - **Cost.** 27–29 s per update against about 8, so training takes about 28 minutes instead of 8, and a run whose base-model evaluation is cached about 34 minutes instead of 14. This was the price set against the rule; per minute of training the batched run is not ahead on sampled accuracy (one question per update for 120 updates: 52.1% in 13.7 minutes, one seed), and the batched chart levelled off from update 30–40, so fewer updates may cost little. Neither was tested with seeds.
 - **What did not change.** `run6.yaml` keeps one question per update (its training fingerprint is unchanged), and every earlier result in this file is for one question per update.
+
+### The corrected objective (`notebooks/objective_t4.ipynb`, Tesla T4, 2026-12-17)
+
+`configs/unbiased.yaml` (code 10ed06d): `base.yaml` with `advantage: group_mean`, `loss_normalisation: constant` and `kl_estimator: k2`, β unchanged at 0.04, seeds 1–3, 60 updates of 8 questions. The reference is the three 8-question `base.yaml` runs of the previous sections, reused after the notebook checked that their settings equal today's `base.yaml` and that `tools/same_training.py` finds today's code training identically to theirs (042328f and 5d59815: adapter, history, samples and evaluation all identical on the CPU stand-in model). All six runs share the base-model evaluation and the library versions (torch 2.14.1, transformers 5.24.1, peft 0.22.0). The decision rule, fixed in the notebook before the run: adopt if the lower end of the 95% Welch interval for (corrected − current) sampled strict accuracy is above −2 points.
+
+| seed | sampled strict, `base.yaml` | sampled strict, `unbiased.yaml` | greedy strict, `base` | greedy strict, `unbiased` | KL per token at the last update, `base` / `unbiased` |
+|---|---|---|---|---|---|
+| 1 | 53.2% | 49.6% | 66.5% | 61.5% | 0.046 / 0.027 |
+| 2 | 53.2% | 47.8% | 62.0% | 61.5% | 0.055 / 0.036 |
+| 3 | 54.2% | 47.8% | 62.5% | 60.5% | 0.055 / 0.029 |
+| mean ± sd | **53.5 ± 0.6%** | **48.4 ± 1.1%** | 63.7 ± 2.5% | 61.2 ± 0.6% | 0.052 / 0.031 |
+
+- **Not adopted: the corrected objective is worse.** Sampled strict accuracy −5.1 points (95% CI −7.4 to −2.9), Welch t = −7.26 with 3.1 degrees of freedom, p = 0.005, checked independently with SciPy. Every corrected seed is below every `base.yaml` seed; answer by answer against the same seed −3.6, −5.4 and −6.4 points (z = −2.5, −3.3, −4.6). It still learns: +25.2 points from the base model against +30.3. `base.yaml` keeps GRPO as published. (Seeds 2 and 3 both scored 764 of 1600 sampled answers; their greedy scores differ.)
+- **Greedy accuracy:** −2.5 points, p = 0.22, not shown. Format compliance 99.8% against 100%.
+- **The length fix did what it predicts, a little.** Wrong answers became 1.7 tokens shorter (50.7 against 52.5, 95% CI −3.1 to −0.3, p = 0.03), as Liu et al. predict when long wrong answers are no longer pushed down less per token; right answers 2.7 tokens shorter (p = 0.12).
+- **The policy moved less.** The KL to the reference at the last update was 0.031 per token against 0.052 (−41%, p = 0.006). This was the risk named before the run: without the division by the group's spread the advantages are smaller (in reward units), so at the same β the KL pull is relatively two to three times as strong. A stronger pull back to the reference and less learning fit together, but this run does not separate the KL strength from the three corrections themselves (question weighting by spread, token weights, the KL's direction): that needs a run with β rescaled to the old relative strength.
 
 ### Question-level A/B (15 questions)
 
