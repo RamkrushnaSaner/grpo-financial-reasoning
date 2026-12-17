@@ -33,7 +33,7 @@ src/grpo/
     heldout.py         greedy accuracy, format, pass@k, one record per question
     probes.py          base vs trained answers to the same question
     report.py          paired before/after comparison, plots, run report
-  stats.py             pass@k, McNemar, paired bootstrap, Holm, window means
+  stats.py             pass@k, McNemar, paired bootstrap, Holm, window means, Welch t-test
   tracking.py          per-run log file, metrics.jsonl writer
   utils.py             seeding, JSON, file hashing
   validation.py        mathematical checks of the update (tests 1-7)

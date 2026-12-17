@@ -620,3 +620,50 @@ def test_paired_mean_test_matches_the_normal_approximation():
     assert paired_mean_test([0.5, 0.5], [0.5, 0.5])["p_value"] == 1.0
     with pytest.raises(ValueError):
         paired_mean_test([0.1], [0.2])
+
+
+@pytest.mark.parametrize("t, df, upper", [
+    (2.776445, 4, 0.025000002691046),       # the 97.5% points of t tables
+    (4.302653, 2, 0.024999997091102),
+    (12.7062, 1, 0.025000009280355),
+    (2.0, 3.5, 0.063069261287957),          # Welch's degrees of freedom are fractional
+    (-1.3, 2.7, 0.853273678148077),
+    (30.0, 2, 0.000554631340980),
+    (0.4, 40.5, 0.345629258253029),
+    (0.0, 5, 0.5),
+])
+def test_t_distribution_tail_matches_reference_values(t, df, upper):
+    from grpo.stats import t_sf
+    assert t_sf(t, df) == pytest.approx(upper, rel=1e-9)   # reference: scipy.stats.t.sf
+
+
+def test_t_quantile_inverts_the_tail():
+    from grpo.stats import t_quantile, t_sf
+    assert t_quantile(0.975, 2) == pytest.approx(4.302652729749462, rel=1e-9)
+    assert t_quantile(0.01, 7) == pytest.approx(-2.997951566868529, rel=1e-9)
+    for p, df in ((0.9, 3.73), (0.2, 1.5), (0.999, 30)):
+        assert 1 - t_sf(t_quantile(p, df), df) == pytest.approx(p, abs=1e-10)
+    with pytest.raises(ValueError):
+        t_quantile(1.0, 3)
+
+
+def test_welch_test_matches_the_reference_implementation():
+    from grpo.stats import welch_test
+    one_per_update = [48.125, 46.875, 44.25]
+    # reference: scipy.stats.ttest_ind(candidate, reference, equal_var=False)
+    w = welch_test(one_per_update, [53.1875, 52.0, 54.5])
+    assert w["diff"] == pytest.approx(6.8125)
+    assert w["t"] == pytest.approx(5.042718818223664, rel=1e-9)
+    assert w["df"] == pytest.approx(3.37881148821034, rel=1e-9)
+    assert w["p_value"] == pytest.approx(0.011226058719818, rel=1e-8)
+    assert (w["ci_low"], w["ci_high"]) == pytest.approx((2.773381044792182, 10.851618955207819))
+    w = welch_test(one_per_update, [53.1875, 47.0, 51.0])
+    assert w["p_value"] == pytest.approx(0.149861869564777, rel=1e-8)
+    assert w["df"] == pytest.approx(3.3725520369402457, rel=1e-9)
+    assert welch_test(one_per_update, [53.1875, 47.0, 51.0])["n_candidate"] == 3
+    # the sign follows candidate - reference
+    assert welch_test([53.1875, 47.0, 51.0], one_per_update)["t"] == pytest.approx(-w["t"])
+    assert welch_test([1.0, 1.0], [1.0, 1.0])["p_value"] == 1.0
+    assert welch_test([1.0, 1.0], [2.0, 2.0])["p_value"] == 0.0
+    with pytest.raises(ValueError):
+        welch_test([1.0], [1.0, 2.0])

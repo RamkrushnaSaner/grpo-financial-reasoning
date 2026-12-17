@@ -161,6 +161,24 @@ settings.
   (sampled strict accuracy 46.4% ± 2.0) and answer by answer with seed 1. It
   also reports seconds per update and per question. `base.yaml` keeps B = 1
   until that result is in.
+- T4 result (seed 1, 2026-12-16): B = 8 reached 53.2% sampled and 66.5% greedy
+  strict accuracy after 60 updates, against 46.4% ± 2.0 and 59.2% ± 2.8 for one
+  question per update (three seeds), at 27 s per update against about 8. One seed
+  cannot separate the setting from the seed (p ≈ 0.10), so `base.yaml` keeps B = 1
+  until seeds 2 and 3 are in (docs/RESULTS.md).
+- `grpo.stats.welch_test` (with `t_sf` and `t_quantile`): Welch's two-sample t-test
+  for comparing two configs from a few seeds each, with the t distribution's
+  p-value and 95% interval (the normal approximation is far too confident with three
+  runs a side). Checked against reference values; two new mutations.
+- `notebooks/batched_seeds_t4.ipynb` (~70 min on a T4): seeds 2 and 3 with B = 8.
+  It reuses seed 1's run after checking that its settings match and that no existing
+  code under `src/` changed since it ran (code appended at the end of a file is
+  allowed), and uses seed 1's library versions and base-model evaluation; otherwise
+  it trains seed 1 too. Decision rule fixed in the notebook: `base.yaml` switches to
+  B = 8 if the three seeds' sampled strict accuracy is higher than the one-question
+  seeds' with Welch's t-test, two-sided p < 0.05.
+- `notebooks/batched_training_t4.ipynb`: changing the number of updates or the chart
+  settings now reruns the training stage (before, only the seed or B did).
 
 **Full-precision model**
 - `base.yaml` loads the model in float32 without 4-bit quantisation
