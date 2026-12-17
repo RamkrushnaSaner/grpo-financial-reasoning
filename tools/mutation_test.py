@@ -225,6 +225,9 @@ MUTATIONS = [
      "kl_term = kl"),
     ("the step drops the KL estimator setting", "src/grpo/algorithm/step.py",
      "        out[\"kl_estimator\"] = algo.kl_estimator", "        pass"),
+    ("the same-training check ignores the trained adapter", "tools/same_training.py",
+     "    out[\"adapter\"] = (ta.keys() == tb.keys()\n                      and all(torch.equal(ta[k], tb[k]) for k in ta))",
+     "    out[\"adapter\"] = ta.keys() == tb.keys()"),
 ]
 
 
