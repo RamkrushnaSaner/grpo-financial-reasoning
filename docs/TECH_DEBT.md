@@ -32,14 +32,7 @@ decimals rather than loosen the tolerance.
 
 ## B. Method limitations (deliberately unchanged; extension points exist)
 
-**B1. One question per update.** Each optimizer step in `base.yaml` uses the
-answers to one question, so the gradient is noisy (DeepSeekMath trains on large
-batches of questions). `training.questions_per_step` (B) now averages the
-gradients of B questions per update (`grpo_batch_step`, roadmap step 2; B = 1
-is the old step bit for bit). On a T4, B = 8 (seed 1) reached 53.2% sampled
-strict accuracy after 60 updates against 46.4% ± 2.0 for B = 1, at 3.5× the time
-per update (docs/RESULTS.md). It stays at 1 in `base.yaml` until seeds 2 and 3
-(`notebooks/batched_seeds_t4.ipynb`) settle the comparison by the rule fixed there.
+(B1, one question per update, is fixed: see the table at the end.)
 
 **B2. Dividing by the group std amplifies tiny differences.** In a group where
 every answer is wrong, the format bonus or tiny partial credits become
@@ -115,6 +108,7 @@ numbers; its provenance note lists them.
 | The noise floor had not been measured (A2 before 2026-12-15) | `notebooks/noise_floor_t4.ipynb` on a T4: sd 2.75 pp of strict accuracy across seeds 1–3 of `base.yaml` in float32; what that implies is the new A2 |
 | The base-model evaluation cache ignored `model.dtype`: float32, float16 and bfloat16 shared one baseline (found in the 2026-12-15 review; no reported result affected) | `model.dtype` is in `EVAL_KEYS`, left out of the hash at `auto` so older caches stay valid; tested in `test_evaluation.py` and end to end in `test_cli.py`, and a mutation |
 | Three seeds could not resolve the differences training produces (A2 until 2026-12-16): on greedy strict accuracy the sd across seeds was 2.75 pp for an effect of +2.7 pp | The sampled strict accuracy (8 samples per question, all 200 questions) is the primary metric: on the noise-floor models it showed training as +23.2 ± 2.0 pp (signal-to-noise 11.7 against 1.0), so three seeds detect about 6 pp (docs/RESULTS.md) |
+| Each optimizer update used one question's answers (B1 until 2026-12-17), so its direction depended on which question came up | `training.questions_per_step` (`grpo_batch_step`: the mean gradient of B questions; B = 1 is the old step bit for bit). On a T4, B = 8 gave 53.5 ± 0.6% sampled strict accuracy after 60 updates against 46.4 ± 2.0% (Welch p = 0.018, three seeds each, rule fixed in advance) at ~28 s per update against ~8; `base.yaml` uses 8, `run6.yaml` 1 |
 | The held-out evaluation answered one question per `generate` call: 13.6 min for the base model on a T4, longer than training | `evaluation.batch_size` (left-padded batches; 64 in `base.yaml`): on a T4 all 200 answers identical to one at a time at every size tried, greedy part 8.0 → 0.4 min, full evaluation 5.7 min (docs/RESULTS.md) |
 | The format bonus was paid for the tag alone ("The Answer: is 7 then 8"), from which the strict parser reads no answer | `task.strict_format`: the format reward and metric need an `Answer: <number>` the strict parser reads, so they agree with `correct_gated` and strict accuracy |
 | The parser read "Answer: 1,234.50" as 1, and an answer with a Unicode minus ("−5.2") or a minus before the dollar sign ("-$5.2") as positive | thousands separators, U+2212 and similar minus signs, and "-$" are read correctly; `task.legacy_parser` keeps Run 6's parser |

@@ -179,6 +179,19 @@ settings.
   seeds' with Welch's t-test, two-sided p < 0.05.
 - `notebooks/batched_training_t4.ipynb`: changing the number of updates or the chart
   settings now reruns the training stage (before, only the seed or B did).
+- **`base.yaml` learns from 8 questions per update** (`training.questions_per_step:
+  8`; T4, 2026-12-17, docs/RESULTS.md). Three seeds each: sampled strict accuracy
+  53.5% ± 0.6 against 46.4% ± 2.0 for one question per update after 60 updates,
+  +7.1 pp (95% CI +2.6 to +11.6), Welch p = 0.018, meeting the rule fixed before
+  the run; greedy strict accuracy 63.7% ± 2.5 against 59.2% ± 2.8 (p = 0.10, not
+  shown). The cost is about 28 s per update instead of 8. The new `base.yaml` is
+  exactly the configuration tested (same training fingerprint). `run6.yaml` keeps
+  one question per update (its fingerprint is unchanged); `gated.yaml` and
+  `smoke.yaml` inherit 8, so the GPU smoke run checks memory at the real batch size.
+- `grpo diagnose`'s run-time estimate multiplies the timed one-question step by the
+  questions per update (an upper bound for batched updates, which sample in one
+  call; the report says so). A new mutation checks it.
+- The before/after plot's title counts updates and, with B > 1, their questions.
 
 **Full-precision model**
 - `base.yaml` loads the model in float32 without 4-bit quantisation

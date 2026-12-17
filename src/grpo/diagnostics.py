@@ -193,14 +193,18 @@ def evaluation_decoding_effect(policy, task, cfg, n: int = 30) -> Dict[str, obje
 
 
 def estimate_minutes(cfg, speed: List[dict], eval_effect: Optional[dict]) -> Dict[str, object]:
-    """Wall-clock estimate for ``grpo run`` of this config on this hardware. The
-    evaluation part assumes one question per call; with ``evaluation.batch_size`` > 1
-    the evaluation is faster (on a T4, 64 per call: 19x for greedy answers)."""
+    """Wall-clock estimate for ``grpo run`` of this config on this hardware, from
+    steps timed one question per call. With ``training.questions_per_step`` B > 1 an
+    update takes B questions, whose answers are sampled in one call, so the training
+    part is an upper bound (on a T4, B = 8: 3.4 s per question against 7-8 s one at
+    a time). Likewise the evaluation part: with ``evaluation.batch_size`` > 1 it is
+    faster (on a T4, 64 per call: 19x for greedy answers)."""
     by_g = {r["group_size"]: r for r in speed}
     ev = cfg.evaluation
     out: Dict[str, object] = {}
     if cfg.algorithm.group_size in by_g:
-        out["training"] = cfg.training.steps * by_g[cfg.algorithm.group_size]["sec_per_step"] / 60
+        per_question = by_g[cfg.algorithm.group_size]["sec_per_step"]
+        out["training"] = cfg.training.steps * cfg.training.questions_per_step * per_question / 60
     sampled = by_g.get(ev.k, {}).get("sec_per_rollout") if ev.k else 0.0
     if eval_effect and "training" in out and sampled is not None:
         k_n = min(ev.k_questions or ev.n, ev.n) if ev.k else 0
@@ -347,5 +351,6 @@ def format_report(r: Dict[str, object]) -> str:
     est = r.get("estimate_minutes")
     if est:
         lines += ["", "Estimated minutes for `grpo run` of this config: "
-                  + ", ".join(f"{k.replace('_', ' ')} {v:.0f}" for k, v in est.items())]
+                  + ", ".join(f"{k.replace('_', ' ')} {v:.0f}" for k, v in est.items())
+                  + " (upper bounds when questions are batched: timed one question per call)"]
     return "\n".join(lines)

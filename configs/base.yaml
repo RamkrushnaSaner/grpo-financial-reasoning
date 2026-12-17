@@ -80,8 +80,10 @@ sampling:                     # training rollouts: on-policy, i.e. drawn from th
 
 training:
   steps: 60                   # optimizer updates
-  questions_per_step: 1       # B: questions per update, G answers each; the update is the mean
-                              # of their GRPO gradients (1 = one question per update)
+  questions_per_step: 8       # B: questions per update, G answers each; the update is the mean
+                              # of their GRPO gradients. 8 beat one question per update on a T4
+                              # (53.5% +/- 0.6 against 46.4% +/- 2.0 sampled strict accuracy,
+                              # three seeds each, Welch p = 0.018) at ~28 s per update against ~8
   lr: 1.0e-5                  # AdamW on LoRA parameters only
   grad_clip: 1.0
   schedule_seed: 1234         # fixed question order shared by every run

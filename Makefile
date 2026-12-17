@@ -21,10 +21,10 @@ validate:           ## reward properties + GRPO math checks (CPU, seconds)
 check:              ## full pipeline on the tiny CPU model (seconds; numbers meaningless)
 	grpo run configs/cpu_smoke.yaml
 
-mutation:           ## reintroduce every historical bug; the suite must fail for each (~10 min)
+mutation:           ## reintroduce every historical bug; the suite must fail for each (~25 min)
 	python tools/mutation_test.py
 
-smoke:              ## GPU, ~5 min: every stage on the real model
+smoke:              ## GPU, a few minutes: every stage on the real model
 	grpo run configs/smoke.yaml
 
 diagnose:           ## GPU, ~20 min: model commit, sampling gap, step speed, decoding effect
@@ -33,7 +33,7 @@ diagnose:           ## GPU, ~20 min: model commit, sampling gap, step speed, dec
 reproduce:          ## GPU: the reported run (Run 6), dataset v1
 	grpo run configs/run6.yaml
 
-base:               ## GPU: Run 6 method on the corrected dataset (v2)
+base:               ## GPU: the current method (float32, 8 questions per update), dataset v2
 	grpo run configs/base.yaml
 
 gated:              ## GPU: gated reward + no dropout (unvalidated fix)

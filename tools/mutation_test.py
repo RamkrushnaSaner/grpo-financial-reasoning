@@ -207,6 +207,9 @@ MUTATIONS = [
     ("Welch's test uses the pooled degrees of freedom", "src/grpo/stats.py",
      "    df = (va + vb) ** 2 / (va ** 2 / (a.size - 1) + vb ** 2 / (b.size - 1))",
      "    df = float(a.size + b.size - 2)"),
+    ("the run-time estimate ignores the questions per update", "src/grpo/diagnostics.py",
+     "cfg.training.steps * cfg.training.questions_per_step * per_question / 60",
+     "cfg.training.steps * per_question / 60"),
 ]
 
 

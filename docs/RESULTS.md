@@ -21,6 +21,7 @@ Every number here comes from an executed run. Runs used **different evaluation s
 | sampled strict accuracy | the noise-floor models re-scored with 8 samples per question | — | 200 | 160 | Tesla T4, 2026-12-16; below |
 | learning curve | `base.yaml` for 120 steps (seed 1) with the progress chart every 10 steps | 120 | 200 | 160 | Tesla T4, 2026-12-16; below |
 | 8 questions per update | `base.yaml` with `training.questions_per_step: 8` (seed 1), progress chart every 10 updates | 60 updates | 200 | 160 | Tesla T4, 2026-12-16; below |
+| 8 questions per update, three seeds | seeds 2 and 3 of the same, compared with one question per update; adopted in `base.yaml` | 60 updates | 200 | 160 | Tesla T4, 2026-12-17; below |
 
 ---
 
@@ -188,8 +189,27 @@ The base model and the three noise-floor models (their saved adapters, not retra
 - **More learning per update.** Sampled strict accuracy rose 30.0 points, against 23.2 ± 2.0 with one question per update: 53.2% is above all three one-question seeds and 3.4 of their seed-sds above their mean. Answer by answer against the same seed with one question per update: +5.1 points (se 1.6, z = 3.1, 200 questions); that z covers the measurement, not the luck of training.
 - **The best guess improved too.** Greedy strict accuracy rose 10.0 points (56.5% → 66.5%), against +2.7 ± 2.8 with one question per update: the highest greedy score so far.
 - **Faster, to the same plateau.** On the chart the batched run reached at update 30 what the one-question run reached at update 60 (49.6%), then levelled off at about 50–52% from update 30–40, like the one-question run after step 60 (46–50%). A chart point's sampling noise is about 3 points.
-- **Not yet conclusive: one seed.** Against three one-question seeds, a single new run 6.8 points above their mean gives t = 2.96 with 2 degrees of freedom (the prediction interval of one new run), two-sided p ≈ 0.10, because the seed sd itself is estimated from three runs (its 95% interval is 1.0 to 12.4 points). Seeds 2 and 3 run in `notebooks/batched_seeds_t4.ipynb`, with the decision rule fixed beforehand: switch `base.yaml` to 8 questions per update if the three batched seeds' sampled strict accuracy is higher with Welch's t-test, two-sided p < 0.05.
+- **Not conclusive on its own: one seed** (settled by seeds 2 and 3, next section). Against three one-question seeds, a single new run 6.8 points above their mean gives t = 2.96 with 2 degrees of freedom (the prediction interval of one new run), two-sided p ≈ 0.10, because the seed sd itself is estimated from three runs (its 95% interval is 1.0 to 12.4 points). Seeds 2 and 3 run in `notebooks/batched_seeds_t4.ipynb`, with the decision rule fixed beforehand: switch `base.yaml` to 8 questions per update if the three batched seeds' sampled strict accuracy is higher with Welch's t-test, two-sided p < 0.05.
 - **Cost.** 27.1 s per update against about 7–8 s (3.5–4×), and 3.4 s per question against 6.9–7.8 s (2×): one generate call serves 48 answers. Per minute of training the batched run is not ahead on sampled accuracy: one question per update for 120 updates took 13.7 minutes for 52.1%, against 27.2 minutes for 53.2%. It is ahead on greedy accuracy (66.5% against 62.5%, one seed each). The chart took 6.1 minutes (7 mini-tests).
+
+### Eight questions per update, three seeds (`notebooks/batched_seeds_t4.ipynb`, Tesla T4, 2026-12-17)
+
+Seeds 2 and 3 of the run above (code 5d59815), with the same settings, library versions (torch 2.14.1, transformers 5.24.1, peft 0.22.0) and base-model evaluation; seed 1's run was reused after the notebook checked that its settings matched and that the code under `src/` had only gained code at the end of one file (`stats.py`, the Welch test). The decision rule was fixed in the notebook before the run: `base.yaml` switches to 8 questions per update if the three batched seeds' sampled strict accuracy is higher than the three one-question seeds' with Welch's t-test, two-sided p < 0.05.
+
+| seed | sampled strict, 1 question per update | sampled strict, **8 questions per update** | greedy strict, 1 question | greedy strict, **8 questions** | s per update (8 questions) |
+|---|---|---|---|---|---|
+| 1 | 48.1% | **53.2%** | 61.0% | **66.5%** | 27.1 |
+| 2 | 46.9% | **53.2%** | 60.5% | **62.0%** | 27.3 |
+| 3 | 44.3% | **54.2%** | 56.0% | **62.5%** | 29.0 |
+| mean ± sd | 46.4 ± 2.0% | **53.5 ± 0.6%** | 59.2 ± 2.8% | **63.7 ± 2.5%** | 27.8 |
+
+Untrained model: 23.2% sampled, 56.5% greedy strict (the same evaluation for all six runs). Seeds 1 and 2 both scored 851 of 1600 sampled answers; they are different models (greedy 66.5% against 62.0%).
+
+- **Adopted.** Sampled strict accuracy +7.1 points (95% CI +2.6 to +11.6), Welch t = 5.97 with 2.3 degrees of freedom, **p = 0.018**: the rule is met, and `base.yaml` now uses `training.questions_per_step: 8` (checked independently with SciPy's Welch test). Every batched seed is above every one-question seed; answer by answer against the same seed the gains are +5.1, +6.3 and +9.9 points (z = 3.1, 3.6, 6.1), and across the 200 questions the mean of the three batched models is +7.1 points above the mean of the three one-question models (se 1.1; this measures the evaluation's noise, not the seeds').
+- **Greedy accuracy: probably better, not shown.** +4.5 points (95% CI −1.5 to +10.5), p = 0.10. Seed 1's 66.5% was the high end; seeds 2 and 3 gave 62.0% and 62.5%.
+- **Steadier runs, probably.** The sd across seeds of sampled strict accuracy was 0.6 points with 8 questions per update against 2.0 with one, as averaging 8 questions' gradients predicts. With three runs a side this is suggestive only (variance ratio 11.7, one-sided F-test p = 0.08; the 95% interval of the batched sd is 0.3 to 3.6 points). If it holds, three seeds per config detect about 2 points instead of about 6 (80% power, two-sided 5%): the next comparisons will tell.
+- **Cost.** 27–29 s per update against about 8, so training takes about 28 minutes instead of 8, and a run whose base-model evaluation is cached about 34 minutes instead of 14. This was the price set against the rule; per minute of training the batched run is not ahead on sampled accuracy (one question per update for 120 updates: 52.1% in 13.7 minutes, one seed), and the batched chart levelled off from update 30–40, so fewer updates may cost little. Neither was tested with seeds.
+- **What did not change.** `run6.yaml` keeps one question per update (its training fingerprint is unchanged), and every earlier result in this file is for one question per update.
 
 ### Question-level A/B (15 questions)
 
