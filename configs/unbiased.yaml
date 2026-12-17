@@ -1,0 +1,18 @@
+# Roadmap step 3: base.yaml with the three known biases of the GRPO objective
+# removed. NOT YET VALIDATED by a T4 run (notebooks/objective_t4.ipynb).
+#   - advantage group_mean (Dr. GRPO): A = r - mean, in reward units. group_std
+#     divides by the group's spread, so a near-miss among wrong answers (+0.1)
+#     got the same push as a right answer among wrong ones (+1).
+#   - loss_normalisation constant (Dr. GRPO): every token weighs 1/(G * 160).
+#     Averaging within each answer pushed a long wrong answer less per token.
+#   - kl_estimator k2: the KL term's gradient is that of KL(pi || ref), the KL the
+#     objective names; k3's is the forward KL(ref || pi)'s.
+# beta stays 0.04, now in reward units per nat of an answer's KL. Because the
+# advantages are no longer scaled up to unit spread, the KL pull is relatively
+# two to three times as strong as in base.yaml; the logged KL shows its effect.
+extends: base.yaml
+
+algorithm:
+  advantage: group_mean
+  loss_normalisation: constant
+  kl_estimator: k2
