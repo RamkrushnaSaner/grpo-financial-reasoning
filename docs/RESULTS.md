@@ -23,6 +23,7 @@ Every number here comes from an executed run. Runs used **different evaluation s
 | 8 questions per update | `base.yaml` with `training.questions_per_step: 8` (seed 1), progress chart every 10 updates | 60 updates | 200 | 160 | Tesla T4, 2026-12-16; below |
 | 8 questions per update, three seeds | seeds 2 and 3 of the same, compared with one question per update; adopted in `base.yaml` | 60 updates | 200 | 160 | Tesla T4, 2026-12-17; below |
 | corrected objective | `configs/unbiased.yaml` (mean-centred advantages, every token weighted alike, k2 KL gradient), seeds 1–3, against the three 8-question `base.yaml` runs; not adopted | 60 updates | 200 | 160 | Tesla T4, 2026-12-17; below |
+| corrected objective, matched β | `unbiased.yaml` with β = 0.0123 (the published 0.04 at the same relative strength), seeds 1–3, against the same `base.yaml` runs; adopted in `base.yaml` | 60 updates | 200 | 160 | Tesla T4, 2026-12-18; below |
 
 ---
 
@@ -226,7 +227,24 @@ Untrained model: 23.2% sampled, 56.5% greedy strict (the same evaluation for all
 - **Not adopted: the corrected objective is worse.** Sampled strict accuracy −5.1 points (95% CI −7.4 to −2.9), Welch t = −7.26 with 3.1 degrees of freedom, p = 0.005, checked independently with SciPy. Every corrected seed is below every `base.yaml` seed; answer by answer against the same seed −3.6, −5.4 and −6.4 points (z = −2.5, −3.3, −4.6). It still learns: +25.2 points from the base model against +30.3. `base.yaml` keeps GRPO as published. (Seeds 2 and 3 both scored 764 of 1600 sampled answers; their greedy scores differ.)
 - **Greedy accuracy:** −2.5 points, p = 0.22, not shown. Format compliance 99.8% against 100%.
 - **The length fix did what it predicts, a little.** Wrong answers became 1.7 tokens shorter (50.7 against 52.5, 95% CI −3.1 to −0.3, p = 0.03), as Liu et al. predict when long wrong answers are no longer pushed down less per token; right answers 2.7 tokens shorter (p = 0.12).
-- **The policy moved less.** The KL to the reference at the last update was 0.031 per token against 0.052 (−41%, p = 0.006). This was the risk named before the run: without the division by the group's spread the advantages are smaller (in reward units), so at the same β the KL pull is relatively two to three times as strong. A stronger pull back to the reference and less learning fit together, but this run does not separate the KL strength from the three corrections themselves (question weighting by spread, token weights, the KL's direction): that needs a run with β rescaled to the old relative strength.
+- **The policy moved less.** The KL to the reference at the last update was 0.031 per token against 0.052 (−41%, p = 0.006). This was the risk named before the run: without the division by the group's spread the advantages are smaller (in reward units), so at the same β the KL pull is relatively two to three times as strong. A stronger pull back to the reference and less learning fit together, but this run does not separate the KL strength from the three corrections themselves (question weighting by spread, token weights, the KL's direction). The next section does: at the matched β the corrected objective matches the published one.
+
+### The corrected objective at a matched KL strength (`notebooks/objective_matched_t4.ipynb`, Tesla T4, 2026-12-18)
+
+The same corrected runs with **only β changed** (code 7bf9b72). For a group with reward spread s, the published loss at β is exactly the mean-centred loss at β·(s + 10⁻⁴), divided by (s + 10⁻⁴), so β·(mean s + 10⁻⁴) keeps the KL pull's old strength relative to the push from the rewards (`grpo.algorithm.advantages.matched_beta`). The notebook computed it from the three published-objective runs' `metrics.jsonl` before training: mean spread 0.308 over 1241 groups with a learning signal (0.297–0.318 per run), **β = 0.04 × 0.3082 = 0.0123**. Seeds 1–3, everything else as in `unbiased.yaml`; the same reference runs, reused after the same checks (`same_training.py` identical against 042328f and 5d59815, and against 10ed06d with the corrected settings for the β = 0.04 runs). The same rule, fixed before the run.
+
+| seed | sampled strict: published (β 0.04) | corrected, β 0.04 | **corrected, β 0.0123** | greedy strict: published / **corrected, β 0.0123** | KL per token, last update: published / β 0.04 / **β 0.0123** |
+|---|---|---|---|---|---|
+| 1 | 53.2% | 49.6% | **53.4%** | 66.5% / **61.0%** | 0.046 / 0.027 / **0.068** |
+| 2 | 53.2% | 47.8% | **53.9%** | 62.0% / **65.5%** | 0.055 / 0.036 / **0.055** |
+| 3 | 54.2% | 47.8% | **52.3%** | 62.5% / **61.5%** | 0.055 / 0.029 / **0.057** |
+| mean ± sd | 53.5 ± 0.6% | 48.4 ± 1.1% | **53.2 ± 0.8%** | 63.7 ± 2.5% / **62.7 ± 2.5%** | 0.052 / 0.031 / **0.060** |
+
+- **Adopted, by a narrow margin.** Against the published objective: −0.3 points of sampled strict accuracy, 95% CI **−1.97** to +1.3 (Welch t = −0.59, df 3.6, p = 0.59; checked independently with SciPy). The rule's bound is −2, so it passes by 0.03 points: the corrected objective is shown not to be more than 2 points worse, not shown to be better. Answer by answer against the same seed: +0.2, +0.7, −1.9 points (z = 0.1, 0.5, −1.3). `base.yaml` now uses `advantage: group_mean`, `loss_normalisation: constant`, `kl_estimator: k2` and `beta: 0.0123`; `configs/published.yaml` keeps GRPO as published (the earlier `base.yaml`, same training fingerprint).
+- **It was the coefficient.** Against the same corrected objective at β = 0.04: +4.8 points (95% CI +2.6 to +7.0, p = 0.005; every seed +3.8 to +6.1), and the KL back up from 0.031 to 0.060 per token (published 0.052, difference not significant, p = 0.19). The 5.1-point loss of the first run came from the stronger relative pull, not from the corrections.
+- **Greedy accuracy** −1.0 point (p = 0.65), format 100% in all runs. The shorter wrong answers seen at β = 0.04 are no longer significant (−0.8 tokens, p = 0.62; right answers −1.6, p = 0.38).
+- **Same cost:** 26.6–27.5 s per update.
+- **What it buys:** an objective without the three biases, whose β has the textbook meaning (reward units per nat of an answer's KL), at the published objective's accuracy. These three runs are the reference for the next comparisons.
 
 ### Question-level A/B (15 questions)
 
