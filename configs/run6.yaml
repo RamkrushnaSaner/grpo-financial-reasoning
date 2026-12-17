@@ -11,6 +11,8 @@
 #   - a number parser that read "1,234.50" as 1 and dropped a Unicode minus
 #   - 4-bit weights, with the rest in the checkpoint's bfloat16
 #   - one question per update
+#   - GRPO's objective as published (group-std advantages, per-answer length
+#     normalisation, the k3 KL term, beta 0.04)
 # Same method as base.yaml otherwise.
 extends: base.yaml
 
@@ -27,6 +29,12 @@ task:
   tolerance_mode: absolute    # Run 6's fixed tolerances (+/-0.5 points, +/-$0.10)
   strict_format: false        # Run 6's format check: the tag "Answer:" alone
   legacy_parser: true         # Run 6's number parser
+
+algorithm:                    # GRPO's objective as published
+  advantage: group_std
+  loss_normalisation: answer
+  kl_estimator: k3
+  beta: 0.04
 
 training:
   questions_per_step: 1       # Run 6's one question per update

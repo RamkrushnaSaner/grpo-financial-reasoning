@@ -1,7 +1,8 @@
-# Roadmap step 3: base.yaml with the three known biases of the GRPO objective
-# removed. Tested on a T4 (2026-12-17, docs/RESULTS.md): WORSE than base.yaml at
-# beta 0.04, 48.4% +/- 1.1 against 53.5% +/- 0.6 sampled strict accuracy (-5.1 pp,
-# Welch p = 0.005, three seeds each), with 41% less KL. Not adopted.
+# Roadmap step 3, the first test: the corrected objective (now in base.yaml) at the
+# published objective's beta 0.04. On a T4 (2026-12-17, docs/RESULTS.md) it was
+# WORSE than the published objective: 48.4% +/- 1.1 against 53.5% +/- 0.6 sampled
+# strict accuracy (-5.1 pp, Welch p = 0.005, three seeds each), with 41% less KL.
+# At the matched beta (0.0123, base.yaml) the same objective matched it.
 #   - advantage group_mean (Dr. GRPO): A = r - mean, in reward units. group_std
 #     divides by the group's spread, so a near-miss among wrong answers (+0.1)
 #     got the same push as a right answer among wrong ones (+1).
@@ -18,3 +19,4 @@ algorithm:
   advantage: group_mean
   loss_normalisation: constant
   kl_estimator: k2
+  beta: 0.04
