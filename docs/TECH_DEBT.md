@@ -36,9 +36,10 @@ decimals rather than loosen the tolerance.
 answers to one question, so the gradient is noisy (DeepSeekMath trains on large
 batches of questions). `training.questions_per_step` (B) now averages the
 gradients of B questions per update (`grpo_batch_step`, roadmap step 2; B = 1
-is the old step bit for bit). It stays at 1 in `base.yaml` until
-`notebooks/batched_training_t4.ipynb` shows on a T4 how much a larger B gains
-per update and what it costs in time.
+is the old step bit for bit). On a T4, B = 8 (seed 1) reached 53.2% sampled
+strict accuracy after 60 updates against 46.4% ± 2.0 for B = 1, at 3.5× the time
+per update (docs/RESULTS.md). It stays at 1 in `base.yaml` until seeds 2 and 3
+(`notebooks/batched_seeds_t4.ipynb`) settle the comparison by the rule fixed there.
 
 **B2. Dividing by the group std amplifies tiny differences.** In a group where
 every answer is wrong, the format bonus or tiny partial credits become
