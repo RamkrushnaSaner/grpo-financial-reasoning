@@ -193,6 +193,42 @@ settings.
   call; the report says so). A new mutation checks it.
 - The before/after plot's title counts updates and, with B > 1, their questions.
 
+**Corrected objective (roadmap step 3)**
+- Three switches in `algorithm`, each removing a known bias of the published GRPO
+  objective. All default to the published form, so `base.yaml` and `run6.yaml` keep
+  their training fingerprints and train exactly as before:
+  - `advantage: group_mean` (Dr. GRPO): A = r - mean, in reward units. With
+    `group_std`, one right answer (1.0) among five wrong ones and one wrong answer
+    with a 0.1 format bonus among five without both get +2.04; with `group_mean`,
+    +0.83 and +0.083.
+  - `loss_normalisation`: `answer` (GRPO, 1/|o_i| per answer: an 8-token wrong
+    answer is pushed down a quarter as much per token as a 2-token one), `token`
+    (DAPO: every token of the group alike) or `constant` (Dr. GRPO: every token
+    weighs 1/(G * max_new_tokens) in every group).
+  - `kl_estimator`: `k3` (GRPO) or `k2`. Differentiating k3 gives the gradient of
+    the forward KL(ref || pi); the importance-weighted k2 term's gradient is that of
+    KL(pi || ref), the KL the objective names, on- and off-policy. Checked exactly
+    by enumerating a five-token policy, where the two push one token in opposite
+    directions. The logged KL is k3's value either way.
+- `configs/unbiased.yaml`: `base.yaml` with all three switched on; not yet validated.
+- The new loss arguments are passed only when set away from their defaults, so a
+  loss registered with the older signature (`epsilon`, `beta`) keeps working and
+  fails loudly if asked for a setting it cannot honour.
+- `tools/same_training.py REF`: trains the CPU stand-in model with an earlier
+  commit's code (in a temporary git worktree) and with this one, from the same
+  resolved settings, and compares the adapter, history and evaluation bit for bit.
+  Today's default path is identical to the code that trained the 8-question seeds
+  (042328f, 5d59815) and to `main`.
+- `notebooks/objective_t4.ipynb` (~1 h 45 min on a T4): `unbiased.yaml` with seeds
+  1-3, compared with the three 8-question `base.yaml` runs already on Drive, which
+  are reused only if their settings match and `same_training.py` passes against
+  their commit (else retrained). Decision rule fixed in the notebook: `base.yaml`
+  switches if the lower end of the 95% Welch interval for (corrected - current)
+  sampled strict accuracy is above -2 points (non-inferiority); greedy accuracy,
+  format, lengths of right and wrong answers, the KL reached and the time per
+  update are reported with it.
+- 20 tests (`tests/test_objective.py`, `tests/test_same_training.py`) and 7 mutations.
+
 **Full-precision model**
 - `base.yaml` loads the model in float32 without 4-bit quantisation
   (`load_in_4bit: false`, `dtype: float32`), pinned to
