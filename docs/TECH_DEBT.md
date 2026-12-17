@@ -42,6 +42,8 @@ and the B3 and B7 corrections, β = 0.04) was 5.1 pp worse than `base.yaml` (48.
 ± 1.1 against 53.5% ± 0.6, p = 0.005) with 41% less KL, so `base.yaml` keeps
 `group_std`. Not yet separated: the corrections themselves, or the KL pull, which
 at the same β is relatively 2-3x stronger with mean-centred advantages.
+`notebooks/objective_matched_t4.ipynb` separates them: the same corrected runs with
+only β changed, to the value with the old relative strength (`matched_beta`).
 
 **B3. Per-answer length normalisation has a known length bias** (long wrong
 answers are penalised less per token). `algorithm.loss_normalisation: token`

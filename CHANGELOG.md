@@ -227,7 +227,7 @@ settings.
   sampled strict accuracy is above -2 points (non-inferiority); greedy accuracy,
   format, lengths of right and wrong answers, the KL reached and the time per
   update are reported with it.
-- 20 tests (`tests/test_objective.py`, `tests/test_same_training.py`) and 7 mutations.
+- 18 tests (`tests/test_objective.py`, `tests/test_same_training.py`) and 7 mutations.
 - T4 result (2026-12-17, docs/RESULTS.md): `unbiased.yaml` reached 48.4% ± 1.1 sampled
   strict accuracy against 53.5% ± 0.6 for `base.yaml` (−5.1 pp, 95% CI −7.4 to −2.9,
   Welch p = 0.005), so by the rule fixed in the notebook `base.yaml` keeps the
@@ -235,6 +235,18 @@ settings.
   41% lower (p = 0.006); the run does not separate the corrections from the
   relatively stronger KL pull at the same β. Both reference checks passed, so the
   three `base.yaml` runs were reused.
+- `grpo.algorithm.advantages.matched_beta`: the KL coefficient that gives mean-centred
+  advantages the KL strength `group_std` advantages had. For a group with reward
+  spread s, GRPO's loss at beta is exactly the mean-centred loss at beta * (s + 1e-4)
+  divided by (s + 1e-4) (a new exact test); one coefficient matches it on average:
+  beta * (mean s + 1e-4), s pooled over the groups with a learning signal in a run's
+  metrics.jsonl. Two new mutations.
+- `notebooks/objective_matched_t4.ipynb` (~1 h 45 min on a T4): the one follow-up.
+  `unbiased.yaml` with only beta changed, to the matched value computed from the three
+  `base.yaml` runs' logs before training, seeds 1-3; the same reference checks and the
+  same rule (adopt if the 95% Welch interval's lower end is above -2 points), plus the
+  comparison with the first corrected runs (beta 0.04). If it fails, the corrections
+  stay off.
 
 **Full-precision model**
 - `base.yaml` loads the model in float32 without 4-bit quantisation

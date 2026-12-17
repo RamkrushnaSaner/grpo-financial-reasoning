@@ -7,7 +7,8 @@ Register a variant with ``@ADVANTAGES.register("name")`` and select it with
 """
 from __future__ import annotations
 
-from typing import Optional, Sequence, Union
+import math
+from typing import Dict, Optional, Sequence, Union
 
 import torch
 
@@ -55,3 +56,32 @@ def group_mean_advantages(rewards: Union[torch.Tensor, Sequence[float]]
     if r.std() < 1e-6:
         return None
     return r - r.mean()
+
+
+def matched_beta(beta: float, records, group_size: int, eps: float = 1e-4) -> Dict[str, float]:
+    """The KL coefficient that gives ``group_mean`` advantages the KL strength that
+    ``group_std`` advantages had at ``beta``, from a run's metrics.jsonl records.
+
+    For one group with reward spread s (the unbiased sd, as ``group_std`` uses), the
+    ``group_std`` advantages are the ``group_mean`` ones divided by (s + eps), so the
+    GRPO loss at ``beta`` is exactly the ``group_mean`` loss at ``beta * (s + eps)``,
+    divided by (s + eps) (tests/test_objective.py). Relative to the push from the
+    rewards, the KL pull was therefore ``beta * (s + eps)`` in reward units. One
+    coefficient matches it on average: ``beta * (mean s + eps)``, the mean taken over
+    the groups that carried a learning signal.
+
+    ``records`` are metrics.jsonl rows: ``reward_std`` is the mean over the step's B
+    groups of each group's population sd (0 for a group without signal), and
+    ``informative`` the number of groups with signal (absent when B = 1).
+    Returns ``beta``, the mean spread and the number of groups it pools.
+    """
+    total, groups = 0.0, 0
+    for r in records:
+        b = len(r["question"]) if isinstance(r.get("question"), list) else 1
+        k = r["informative"] if "informative" in r else int(r["reward_std"] > 1e-9)
+        total += float(r["reward_std"]) * b
+        groups += int(k)
+    if groups == 0:
+        raise ValueError("no group with a learning signal in these records")
+    spread = total / groups * math.sqrt(group_size / (group_size - 1))   # population -> unbiased
+    return dict(beta=beta * (spread + eps), spread=spread, groups=groups)
