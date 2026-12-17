@@ -188,3 +188,85 @@ def paired_mean_test(before: Sequence[float], after: Sequence[float]) -> Dict[st
     p = (1.0 if mean == 0 else 0.0) if se == 0 else math.erfc(abs(mean / se) / math.sqrt(2))
     return dict(mean=mean, se=se, p_value=p, ci_low=mean - 1.96 * se,
                 ci_high=mean + 1.96 * se, n=len(d))
+
+
+def _incomplete_beta(a: float, b: float, x: float) -> float:
+    """The regularized incomplete beta function I_x(a, b), by its continued fraction
+    (modified Lentz), accurate to about 1e-12 for the arguments a t-test needs."""
+    if x <= 0.0:
+        return 0.0
+    if x >= 1.0:
+        return 1.0
+    if x > (a + 1.0) / (a + b + 2.0):            # the fraction converges fast below this
+        return 1.0 - _incomplete_beta(b, a, 1.0 - x)
+    front = math.exp(math.lgamma(a + b) - math.lgamma(a) - math.lgamma(b)
+                     + a * math.log(x) + b * math.log1p(-x)) / a
+    tiny = 1e-300
+    c, d = 1.0, 1.0 - (a + b) * x / (a + 1.0)
+    d = 1.0 / (d if abs(d) > tiny else tiny)
+    f = d
+    for m in range(1, 500):
+        for num in (m * (b - m) * x / ((a + 2 * m - 1) * (a + 2 * m)),
+                    -(a + m) * (a + b + m) * x / ((a + 2 * m) * (a + 2 * m + 1))):
+            d = 1.0 + num * d
+            d = 1.0 / (d if abs(d) > tiny else tiny)
+            c = 1.0 + num / c
+            c = c if abs(c) > tiny else tiny
+            f *= c * d
+        if abs(c * d - 1.0) < 1e-15:
+            break
+    return front * f
+
+
+def t_sf(t: float, df: float) -> float:
+    """P(T > t) for Student's t with ``df`` degrees of freedom (``df`` need not be a
+    whole number, as in Welch's test)."""
+    if df <= 0:
+        raise ValueError("degrees of freedom must be positive")
+    tail = 0.5 * _incomplete_beta(df / 2.0, 0.5, df / (df + t * t))   # P(T > |t|)
+    return tail if t >= 0 else 1.0 - tail
+
+
+def t_quantile(p: float, df: float) -> float:
+    """The t with P(T <= t) = p, by bisection on ``t_sf``."""
+    if not 0.0 < p < 1.0:
+        raise ValueError("p must be strictly between 0 and 1")
+    lo, hi = -1.0, 1.0
+    while 1.0 - t_sf(lo, df) > p:
+        lo *= 2.0
+    while 1.0 - t_sf(hi, df) < p:
+        hi *= 2.0
+    for _ in range(200):
+        mid = 0.5 * (lo + hi)
+        if 1.0 - t_sf(mid, df) < p:
+            lo = mid
+        else:
+            hi = mid
+    return 0.5 * (lo + hi)
+
+
+def welch_test(reference: Sequence[float], candidate: Sequence[float]) -> Dict[str, float]:
+    """Welch's two-sample t-test of ``mean(candidate) - mean(reference)``, for comparing
+    two configs from a few independent runs (seeds) each, when their spreads may
+    differ: the difference, its standard error, t, the Welch–Satterthwaite degrees
+    of freedom, the two-sided p-value and the 95% interval (t distribution).
+
+    With three seeds a side the degrees of freedom are 2 to 4, so the interval is
+    wide: the t distribution, not the normal one, is what keeps the p-value honest.
+    """
+    a = np.asarray(reference, dtype=float)
+    b = np.asarray(candidate, dtype=float)
+    if a.size < 2 or b.size < 2:
+        raise ValueError("each side needs at least 2 runs")
+    va, vb = float(a.var(ddof=1)) / a.size, float(b.var(ddof=1)) / b.size
+    diff, se = float(b.mean() - a.mean()), math.sqrt(va + vb)
+    if se == 0:
+        p = 1.0 if diff == 0 else 0.0
+        return dict(diff=diff, se=0.0, t=float("nan"), df=float("nan"), p_value=p,
+                    ci_low=diff, ci_high=diff, n_reference=int(a.size), n_candidate=int(b.size))
+    df = (va + vb) ** 2 / (va ** 2 / (a.size - 1) + vb ** 2 / (b.size - 1))
+    t = diff / se
+    half = t_quantile(0.975, df) * se
+    return dict(diff=diff, se=se, t=t, df=df, p_value=min(1.0, 2.0 * t_sf(abs(t), df)),
+                ci_low=diff - half, ci_high=diff + half,
+                n_reference=int(a.size), n_candidate=int(b.size))

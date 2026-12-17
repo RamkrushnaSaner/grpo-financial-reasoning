@@ -202,6 +202,11 @@ MUTATIONS = [
     ("batched stop detection uses only the tokenizer EOS", "src/grpo/algorithm/step.py",
      "        lengths = true_lengths(seqs, plen, stop_ids)\n        texts = [",
      "        lengths = true_lengths(seqs, plen, policy.tokenizer.eos_token_id)\n        texts = ["),
+    ("a three-seed comparison uses the normal distribution", "src/grpo/stats.py",
+     "p_value=min(1.0, 2.0 * t_sf(abs(t), df))", "p_value=math.erfc(abs(t) / math.sqrt(2))"),
+    ("Welch's test uses the pooled degrees of freedom", "src/grpo/stats.py",
+     "    df = (va + vb) ** 2 / (va ** 2 / (a.size - 1) + vb ** 2 / (b.size - 1))",
+     "    df = float(a.size + b.size - 2)"),
 ]
 
 
