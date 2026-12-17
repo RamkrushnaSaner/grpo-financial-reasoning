@@ -221,3 +221,45 @@ def test_the_corrected_objective_trains(tmp_path):
         assert moved > 0 and len(res["history"]["loss"]) == 3
     # same rollouts at step 0 (same seed), different update
     assert results["original"][1] != results["corrected"][1]
+
+
+# ---------------------------------------------------------------- matching beta
+
+def test_group_std_loss_is_the_group_mean_loss_with_a_scaled_beta():
+    """The identity behind matched_beta: GRPO's loss at beta equals the mean-centred
+    loss at beta * (s + eps), divided by (s + eps)."""
+    g = torch.Generator().manual_seed(1)
+    rewards = torch.tensor([1.0, 0.0, 0.1, 0.0, 1.0, 0.0])
+    s = rewards.std() + 1e-4
+    ref = torch.randn(6, 7, generator=g)
+    old = torch.randn(6, 7, generator=g)
+    mask = (torch.rand(6, 7, generator=g) > 0.3).float()
+    grads = []
+    for adv, beta, scale in ((group_std(rewards), 0.04, 1.0),
+                             (group_mean(rewards), 0.04 * s, 1 / s)):
+        new = old.clone().requires_grad_(True)
+        loss, _, _ = grpo_loss(new, old, ref, adv, mask, beta=float(beta))
+        (loss * scale).backward()
+        grads.append(new.grad)
+    assert torch.allclose(grads[0], grads[1], atol=1e-6)
+
+
+def test_matched_beta_pools_the_spread_of_groups_with_a_signal():
+    import numpy as np
+
+    from grpo.algorithm.advantages import matched_beta
+    steps = [[[1, 0, 0, 0, 0, 0], [0.5] * 6, [1, 1, 0, 0, 0.1, 0]],      # one group without signal
+             [[1, 1, 1, 0, 0, 0], [0, 0, 0, 0, 0, 0], [0.1, 0, 0, 0, 0, 0]]]
+    records = [dict(question=[0, 1, 2], reward_std=float(np.mean([np.std(r) for r in groups])),
+                    informative=sum(np.std(r) > 0 for r in groups)) for groups in steps]
+    informative = [r for groups in steps for r in groups if np.std(r) > 0]
+    expected = float(np.mean([np.std(r, ddof=1) for r in informative]))
+    out = matched_beta(0.04, records, 6)
+    assert out["groups"] == 4
+    assert out["spread"] == pytest.approx(expected)
+    assert out["beta"] == pytest.approx(0.04 * (expected + 1e-4))
+    # one question per update: no "informative" field, a flat group has spread 0
+    single = [dict(question=0, reward_std=float(np.std(r))) for r in informative + [[0.5] * 6]]
+    assert matched_beta(0.04, single, 6)["spread"] == pytest.approx(expected)
+    with pytest.raises(ValueError):
+        matched_beta(0.04, [dict(question=[0, 1], reward_std=0.0, informative=0)], 6)

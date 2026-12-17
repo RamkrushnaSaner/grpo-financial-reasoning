@@ -227,7 +227,7 @@ settings.
   sampled strict accuracy is above -2 points (non-inferiority); greedy accuracy,
   format, lengths of right and wrong answers, the KL reached and the time per
   update are reported with it.
-- 20 tests (`tests/test_objective.py`, `tests/test_same_training.py`) and 7 mutations.
+- 18 tests (`tests/test_objective.py`, `tests/test_same_training.py`) and 7 mutations.
 - T4 result (2026-12-17, docs/RESULTS.md): `unbiased.yaml` reached 48.4% ± 1.1 sampled
   strict accuracy against 53.5% ± 0.6 for `base.yaml` (−5.1 pp, 95% CI −7.4 to −2.9,
   Welch p = 0.005), so by the rule fixed in the notebook `base.yaml` keeps the
