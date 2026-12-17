@@ -46,7 +46,7 @@ def resolved_settings(config: str, sets: list) -> dict:
 
 def run(src: Path, settings_file: Path, out: Path) -> subprocess.CompletedProcess:
     env = {**os.environ, "PYTHONPATH": str(src), "CUDA_VISIBLE_DEVICES": "",
-           "HF_HUB_OFFLINE": "1"}
+           "HF_HUB_OFFLINE": "1", "PYTHON_COLORS": "0", "NO_COLOR": "1"}
     return subprocess.run([sys.executable, "-m", "grpo", "run", str(settings_file),
                            "--no-probes", "--set", f"experiment.output_dir={out}"],
                           cwd=out, env=env, capture_output=True, text=True)
