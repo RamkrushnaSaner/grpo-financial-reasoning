@@ -235,6 +235,18 @@ settings.
   41% lower (p = 0.006); the run does not separate the corrections from the
   relatively stronger KL pull at the same β. Both reference checks passed, so the
   three `base.yaml` runs were reused.
+- `grpo.algorithm.advantages.matched_beta`: the KL coefficient that gives mean-centred
+  advantages the KL strength `group_std` advantages had. For a group with reward
+  spread s, GRPO's loss at beta is exactly the mean-centred loss at beta * (s + 1e-4)
+  divided by (s + 1e-4) (a new exact test); one coefficient matches it on average:
+  beta * (mean s + 1e-4), s pooled over the groups with a learning signal in a run's
+  metrics.jsonl. Two new mutations.
+- `notebooks/objective_matched_t4.ipynb` (~1 h 45 min on a T4): the one follow-up.
+  `unbiased.yaml` with only beta changed, to the matched value computed from the three
+  `base.yaml` runs' logs before training, seeds 1-3; the same reference checks and the
+  same rule (adopt if the 95% Welch interval's lower end is above -2 points), plus the
+  comparison with the first corrected runs (beta 0.04). If it fails, the corrections
+  stay off.
 
 **Full-precision model**
 - `base.yaml` loads the model in float32 without 4-bit quantisation
