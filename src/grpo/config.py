@@ -137,6 +137,8 @@ class AlgorithmConfig:
     epsilon: float = 0.2              # clip range
     beta: float = 0.04                # KL coefficient
     mu: int = 1                       # inner epochs per rollout group
+    loss_normalisation: str = "answer"  # answer (GRPO), token (DAPO) or constant (Dr. GRPO)
+    kl_estimator: str = "k3"          # KL gradient: k3 (GRPO; forward KL's), k2 (KL(pi || ref)'s)
 
     def __post_init__(self) -> None:
         _require(self.group_size >= 2,
@@ -144,6 +146,9 @@ class AlgorithmConfig:
         _require(self.mu >= 1, "algorithm.mu must be >= 1")
         _require(0.0 < self.epsilon < 1.0, "algorithm.epsilon must be in (0, 1)")
         _require(self.beta >= 0.0, "algorithm.beta must be >= 0")
+        _require(self.loss_normalisation in ("answer", "token", "constant"),
+                 "algorithm.loss_normalisation must be answer, token or constant")
+        _require(self.kl_estimator in ("k3", "k2"), "algorithm.kl_estimator must be k3 or k2")
 
 
 @dataclass(frozen=True)
@@ -289,7 +294,8 @@ class Config:
 RESUME_ONLY = ("training.checkpoint_every", "evaluation.save_every")
 # Settings added after results were cached, at the value that reproduces the behaviour from
 # before they existed: left out of the fingerprint at that value, so those caches stay valid.
-OMITTED_AT = {"model.dtype": "auto", "evaluation.batch_size": 1, "training.questions_per_step": 1}
+OMITTED_AT = {"model.dtype": "auto", "evaluation.batch_size": 1, "training.questions_per_step": 1,
+              "algorithm.loss_normalisation": "answer", "algorithm.kl_estimator": "k3"}
 
 
 def fingerprint_of(cfg: "Config", keys: Iterable[str], extra: Optional[dict] = None) -> str:

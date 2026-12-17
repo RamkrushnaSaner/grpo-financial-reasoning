@@ -22,8 +22,8 @@ src/grpo/
     components.py      REWARD_COMPONENTS: correct_binary, correct_graded, correct_gated, format
     __init__.py        build_reward(config, task)
   algorithm/
-    advantages.py      ADVANTAGES: group_std
-    losses.py          LOSSES: grpo (+ k3_kl)
+    advantages.py      ADVANTAGES: group_std, group_mean
+    losses.py          LOSSES: grpo (+ k3_kl, k2_kl_loss; normalisation answer/token/constant)
     rollout.py         prompt ids, group sampling (one question or B at once), stop handling, mask, per-token log-probs
     step.py            grpo_step: one update for one question; grpo_batch_step: one update for B
   model.py             Policy (adapter state machine), MODEL_LOADERS: hf_lora, tiny
@@ -108,7 +108,7 @@ questions and how many had a learning signal (`informative`). B = 1 calls
 | Model loader | `grpo.model.MODEL_LOADERS` | `fn(model_config) -> Policy` (any model whose state dict has `lora_` tensors) |
 
 Registered today: tasks `financial`; reward components `correct_binary`,
-`correct_graded`, `correct_gated`, `format`; advantages `group_std`; losses
+`correct_graded`, `correct_gated`, `format`; advantages `group_std`, `group_mean`; losses
 `grpo`; model loaders `hf_lora`, `tiny`. A config naming anything else is
 rejected when it is loaded, before any model is touched.
 

@@ -210,6 +210,21 @@ MUTATIONS = [
     ("the run-time estimate ignores the questions per update", "src/grpo/diagnostics.py",
      "cfg.training.steps * cfg.training.questions_per_step * per_question / 60",
      "cfg.training.steps * per_question / 60"),
+    ("mean-centred advantages still divided by the spread", "src/grpo/algorithm/advantages.py",
+     "    return r - r.mean()\n", "    return (r - r.mean()) / r.std()\n"),
+    ("constant normalisation divides by the answers' lengths", "src/grpo/algorithm/losses.py",
+     "loss = -per_token.sum() / (mask.shape[0] * max_tokens)",
+     "loss = -per_token.sum() / mask.sum().clamp(min=1)"),
+    ("token normalisation averages per answer", "src/grpo/algorithm/losses.py",
+     "        loss = -per_token.sum() / mask.sum().clamp(min=1)\n",
+     "        loss = -(per_token.sum(1) / mask.sum(1).clamp(min=1)).mean()\n"),
+    ("the k2 KL term drops its importance weight", "src/grpo/algorithm/losses.py",
+     "    w = torch.exp(logp_new - logp_old).detach()", "    w = torch.ones_like(logp_new)"),
+    ("kl_estimator k2 silently keeps k3's gradient", "src/grpo/algorithm/losses.py",
+     "kl_term = kl if kl_estimator == \"k3\" else k2_kl_loss(logp_ref, logp_new, logp_old)",
+     "kl_term = kl"),
+    ("the step drops the KL estimator setting", "src/grpo/algorithm/step.py",
+     "        out[\"kl_estimator\"] = algo.kl_estimator", "        pass"),
 ]
 
 

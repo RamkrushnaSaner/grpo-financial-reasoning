@@ -53,6 +53,22 @@ class StepResult:
         return self.loss is None and not self.nonfinite
 
 
+def loss_settings(cfg) -> Dict[str, object]:
+    """The loss's keyword arguments from the config (see ``losses.py``). The
+    settings added in step 3 are passed only when set away from their defaults,
+    so a loss registered with the older signature (``epsilon``, ``beta``) keeps
+    working, and fails loudly if asked for a setting it cannot honour."""
+    algo = cfg.algorithm
+    out: Dict[str, object] = dict(epsilon=algo.epsilon, beta=algo.beta)
+    if algo.loss_normalisation != "answer":
+        out["normalisation"] = algo.loss_normalisation
+        if algo.loss_normalisation == "constant":
+            out["max_tokens"] = cfg.sampling.max_new_tokens
+    if algo.kl_estimator != "k3":
+        out["kl_estimator"] = algo.kl_estimator
+    return out
+
+
 def grpo_step(policy, prompt_ids: torch.Tensor, sample: dict, reward, optimizer,
               cfg) -> StepResult:
     """``cfg`` is the full ``Config`` (algorithm, sampling and training sections)."""
@@ -91,7 +107,7 @@ def grpo_step(policy, prompt_ids: torch.Tensor, sample: dict, reward, optimizer,
                 dev = (torch.exp(logp_new - logp_old) - 1.0).abs()
                 result.ratio_dev = float(dev[mask > 0].max()) if mask.any() else 0.0
         loss, result.kl, result.clip_frac = loss_fn(logp_new, logp_old, logp_ref, adv, mask,
-                                                    epsilon=algo.epsilon, beta=algo.beta)
+                                                    **loss_settings(cfg))
         optimizer.zero_grad()
         if not torch.isfinite(loss):
             return _nonfinite(result, optimizer)
@@ -196,7 +212,7 @@ def grpo_batch_step(policy, prompts: List[torch.Tensor], samples: List[dict], re
                     out.ratio_dev = max(out.ratio_dev,
                                         float(dev[mask > 0].max()) if mask.any() else 0.0)
             loss, kl, clip = loss_fn(logp_new, logp_old, logp_ref, adv, mask,
-                                     epsilon=algo.epsilon, beta=algo.beta)
+                                     **loss_settings(cfg))
             if not torch.isfinite(loss):
                 return _batch_nonfinite(out, optimizer)
             (loss / len(work)).backward()              # the mean of the groups' gradients
