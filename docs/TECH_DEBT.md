@@ -15,9 +15,11 @@ sampled strict accuracy: see the table at the end.)
 number when the `Answer:` tag is missing, so correctness can be earned without
 the output contract; in Run 6 format compliance fell 61.7% → 20.0%.
 `configs/gated.yaml` (`correct_gated`) closes it but has never been trained.
-*Action:* `grpo sweep configs/base.yaml configs/gated.yaml --seeds 1 2 3`,
-compared on the sampled strict accuracy: three seeds per config detect a
-difference of about 6 pp (sd 2.0 pp across seeds), 4 seeds about 5 pp.
+Inside the contract the two rewards are identical (`tests/test_rewards.py`).
+*Action (roadmap step 4):* `notebooks/reward_t4.ipynb` trains `gated.yaml` with
+three seeds against the three `base.yaml` runs (53.2% ± 0.8 sampled strict
+accuracy); it is adopted unless the 95% Welch interval reaches below −2 points.
+It also reports the loophole rate (right number, no readable `Answer:` line).
 
 **A4. Projections rounded to one decimal count as wrong.** The relative
 tolerance (fixed in 2.1, below) accepts answers within 0.5% of the label, so
@@ -25,9 +27,10 @@ $2.5B for $2.53B (1.2% off) fails; this affects 53 of the 153 projection
 questions if the model rounds them that way. It is deliberate: at that
 precision a correct answer and one computed with the growth rate a point off
 can be the same number, and accepting coarser answers would let the policy
-raise its reward by being vaguer. *Action:* re-score the base model's answers from
-the Phase 0 run (texts in `<output_dir>/_baselines/*.json`) to see how often
-it rounds projections to one decimal; if often, make the dataset ask for two
+raise its reward by being vaguer. *Action:* `grpo.evaluation.coarse_rounding`
+counts, per question type, the wrong greedy answers that are the label rounded to
+one decimal or a whole number; `notebooks/reward_t4.ipynb` runs it on the base
+model's evaluation and on every run. If it is common, make the dataset ask for two
 decimals rather than loosen the tolerance.
 
 ## B. Method limitations (deliberately unchanged; extension points exist)

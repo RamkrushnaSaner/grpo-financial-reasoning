@@ -263,6 +263,23 @@ settings.
   corrected objective. `objective_t4.ipynb` and `objective_matched_t4.ipynb` compare
   against `published.yaml`, and check reference runs with its settings.
 
+**Reward contract (roadmap step 4)**
+- `tests/test_rewards.py`: the contract as a property. Wherever the strict parser
+  reads an answer, `correct_gated` pays exactly what `correct_graded` pays;
+  elsewhere correctness earns nothing. Plus the worked example: for a label of
+  5.088, "...so revenue is 5.088 million." earns 1.0 under `base.yaml` (1.1 with the
+  tag) and 0 under `gated.yaml`; "Answer: 5.0" earns 0.375 under both.
+- `grpo.evaluation.coarse_rounding` (TECH_DEBT A4): per question type, the wrong
+  greedy answers that are the label rounded to one decimal or a whole number (e.g.
+  $2.5B for $2.53B, which the 0.5% tolerance rejects). Two mutations.
+- `notebooks/reward_t4.ipynb` (~1 h 45 min on a T4): `gated.yaml` with seeds 1-3
+  against the three `base.yaml` runs of `objective_matched_t4.ipynb` (the corrected
+  objective), reused after the settings and `same_training.py` checks (identical
+  against 7bf9b72). Rule fixed in the notebook: adopt the gated reward if the lower
+  end of the 95% Welch interval for (gated - graded) sampled strict accuracy is
+  above -2 points. Reports format, the loophole rate (lenient minus strict
+  accuracy), greedy accuracy, lengths, the KL and the rounding check.
+
 **Full-precision model**
 - `base.yaml` loads the model in float32 without 4-bit quantisation
   (`load_in_4bit: false`, `dtype: float32`), pinned to

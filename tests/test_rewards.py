@@ -118,6 +118,42 @@ def test_gated_component_closes_the_format_loophole():
     assert gated.score(contract, s)[0] == pytest.approx(1.1)
 
 
+@pytest.mark.parametrize("text", [
+    "Growth is 6%, so 4.8 * 1.06 = 5.088\nAnswer: 5.088",   # right, in the contract
+    "Answer: 5.0",                                           # close: partial credit
+    "Answer: 9.1",                                           # far off
+    "...so revenue is 5.088 million.",                       # right, no tag
+    "Final answer: 5.088",                                   # right, wrong tag
+    "Answer: five point one",                                # tag, no number
+])
+def test_gated_equals_graded_inside_the_contract_and_pays_nothing_outside(text):
+    """The reward contract: wherever the strict parser reads an answer, the gated
+    reward is exactly the graded one; elsewhere correctness earns nothing."""
+    s = {"answer": 5.088, "answer_type": "dollar"}
+    task = FinancialTask(size=10, train_pool=8)
+    graded, gated = reward(*GRADED), reward(*GATED)
+    g, parts_g = graded.score(text, s)
+    t, parts_t = gated.score(text, s)
+    if task.parse(text, strict=True) is not None:
+        assert t == g and parts_t["correct_gated"] == parts_g["correct_graded"]
+    else:
+        assert parts_t["correct_gated"] == 0.0 and t == g - parts_g["correct_graded"]
+
+
+def test_the_worked_example_of_the_reward_loophole():
+    s = {"answer": 5.088, "answer_type": "dollar"}
+    graded, gated = reward(*GRADED), reward(*GATED)
+    untagged, tagged, close = "...so revenue is 5.088 million.", "Answer: 5.088", "Answer: 5.0"
+    assert graded.score(untagged, s)[0] == pytest.approx(1.0)      # nearly the full reward...
+    assert graded.score(tagged, s)[0] == pytest.approx(1.1)        # ...of the right answer
+    assert gated.score(untagged, s)[0] == 0.0
+    assert gated.score(tagged, s)[0] == pytest.approx(1.1)
+    partial = 0.3 * np.exp(-abs(5.0 - 5.088) / 5.088 / 0.2) + 0.1
+    assert partial == pytest.approx(0.375, abs=1e-3)
+    assert graded.score(close, s)[0] == pytest.approx(partial, abs=1e-3)
+    assert gated.score(close, s)[0] == pytest.approx(partial, abs=1e-3)
+
+
 def test_gated_rejects_every_contract_violation():
     s = {"answer": 8.7, "answer_type": "dollar"}
     gated = reward(*GATED)
