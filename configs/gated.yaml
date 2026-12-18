@@ -1,6 +1,8 @@
-# Roadmap step 4: does the accuracy gain survive when the output contract is
-# enforced? NOT YET VALIDATED: notebooks/reward_t4.ipynb compares it with base.yaml
-# (everything else, including the corrected objective, is base.yaml's).
+# Roadmap step 4: base.yaml with the output contract enforced in the reward.
+# Tested on a T4 (2026-12-18, docs/RESULTS.md): inconclusive against base.yaml,
+# 53.8% +/- 1.7 against 53.2% +/- 0.8 sampled strict accuracy (+0.6 pp, 95% CI
+# -3.0 to +4.1, three seeds each); not adopted. It cut the loophole rate from 1.2%
+# to 0.1% of samples. Use it if format compliance drops.
 #   - correct_gated: correctness credit only for "Answer: <number>" (no parser
 #     fallback), so format becomes a gate rather than an addend
 # (LoRA dropout 0, the other fix this file used to carry, is now in base.yaml.)

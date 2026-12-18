@@ -279,6 +279,12 @@ settings.
   end of the 95% Welch interval for (gated - graded) sampled strict accuracy is
   above -2 points. Reports format, the loophole rate (lenient minus strict
   accuracy), greedy accuracy, lengths, the KL and the rounding check.
+- T4 result (2026-12-18, docs/RESULTS.md): `gated.yaml` 53.8% +/- 1.7 against
+  53.2% +/- 0.8 for `base.yaml`, +0.6 pp (95% CI -3.0 to +4.1, Welch p = 0.64):
+  inconclusive, so `base.yaml` keeps `correct_graded`. The loophole rate fell from
+  1.2% to 0.1% of samples; format compliance was 100% in all runs. Coarse rounding
+  (TECH_DEBT A4) is not a problem: none of the wrong answers is the label rounded to
+  one decimal, at most 4 of 200 a whole number; A4 is closed with no dataset change.
 
 **Full-precision model**
 - `base.yaml` loads the model in float32 without 4-bit quantisation

@@ -14,24 +14,16 @@ sampled strict accuracy: see the table at the end.)
 **A3. The reward has a known loophole.** `correct_graded` parses the last
 number when the `Answer:` tag is missing, so correctness can be earned without
 the output contract; in Run 6 format compliance fell 61.7% → 20.0%.
-`configs/gated.yaml` (`correct_gated`) closes it but has never been trained.
-Inside the contract the two rewards are identical (`tests/test_rewards.py`).
-*Action (roadmap step 4):* `notebooks/reward_t4.ipynb` trains `gated.yaml` with
-three seeds against the three `base.yaml` runs (53.2% ± 0.8 sampled strict
-accuracy); it is adopted unless the 95% Welch interval reaches below −2 points.
-It also reports the loophole rate (right number, no readable `Answer:` line).
+`configs/gated.yaml` (`correct_gated`) closes it; inside the contract the two
+rewards are identical (`tests/test_rewards.py`). On a T4 (2026-12-18, three seeds
+each) it was inconclusive against `base.yaml`: +0.6 pp sampled strict accuracy,
+95% CI −3.0 to +4.1, so by the rule fixed in `notebooks/reward_t4.ipynb` it was not
+adopted. The loophole itself barely mattered there: 1.2% of samples had a right
+number without a readable `Answer:` line (0.1% gated), and format compliance was
+100%. *Revisit* if format compliance drops (longer training, a harder task); to
+settle the comparison at a 2-point margin would take about 5 seeds a side.
 
-**A4. Projections rounded to one decimal count as wrong.** The relative
-tolerance (fixed in 2.1, below) accepts answers within 0.5% of the label, so
-$2.5B for $2.53B (1.2% off) fails; this affects 53 of the 153 projection
-questions if the model rounds them that way. It is deliberate: at that
-precision a correct answer and one computed with the growth rate a point off
-can be the same number, and accepting coarser answers would let the policy
-raise its reward by being vaguer. *Action:* `grpo.evaluation.coarse_rounding`
-counts, per question type, the wrong greedy answers that are the label rounded to
-one decimal or a whole number; `notebooks/reward_t4.ipynb` runs it on the base
-model's evaluation and on every run. If it is common, make the dataset ask for two
-decimals rather than loosen the tolerance.
+(A4, answers rounded too coarsely, was checked and is not a problem: see the table at the end.)
 
 ## B. Method limitations (deliberately unchanged; extension points exist)
 
@@ -104,6 +96,7 @@ numbers; its provenance note lists them.
 | The noise floor had not been measured (A2 before 2026-12-15) | `notebooks/noise_floor_t4.ipynb` on a T4: sd 2.75 pp of strict accuracy across seeds 1–3 of `base.yaml` in float32; what that implies is the new A2 |
 | The base-model evaluation cache ignored `model.dtype`: float32, float16 and bfloat16 shared one baseline (found in the 2026-12-15 review; no reported result affected) | `model.dtype` is in `EVAL_KEYS`, left out of the hash at `auto` so older caches stay valid; tested in `test_evaluation.py` and end to end in `test_cli.py`, and a mutation |
 | Three seeds could not resolve the differences training produces (A2 until 2026-12-16): on greedy strict accuracy the sd across seeds was 2.75 pp for an effect of +2.7 pp | The sampled strict accuracy (8 samples per question, all 200 questions) is the primary metric: on the noise-floor models it showed training as +23.2 ± 2.0 pp (signal-to-noise 11.7 against 1.0), so three seeds detect about 6 pp (docs/RESULTS.md) |
+| Answers rounded to one decimal or a whole number count as wrong under the 0.5% tolerance (A4 until 2026-12-18; 53 of 153 projection questions would fail if rounded) | `grpo.evaluation.coarse_rounding` on the T4 evaluations: none of the base model's 81 wrong greedy answers is the label rounded to one decimal, 4 are whole numbers (growth and comparison), and 0–1 of 200 after training, none for projections. The tolerance costs nothing through rounding; the dataset is unchanged |
 | GRPO's objective as published had three biases (B2, B3, B7 until 2026-12-18): dividing by the group's spread gave a near-miss among wrong answers the push of a right answer; per-answer length normalisation pushed long wrong answers less per token; the k3 KL term's gradient is the forward KL's | `algorithm.advantage: group_mean`, `loss_normalisation: constant`, `kl_estimator: k2` (`tests/test_objective.py`), with β rescaled to keep the KL pull's relative strength (`matched_beta`: 0.04 → 0.0123). On a T4, at β 0.04 the corrections were 5.1 pp worse (a 2–3× stronger relative pull); at 0.0123 they matched the published objective (53.2 ± 0.8% against 53.5 ± 0.6%, 95% CI −2.0 to +1.3 pp). `base.yaml` uses them; `published.yaml` and `run6.yaml` keep GRPO as published |
 | Each optimizer update used one question's answers (B1 until 2026-12-17), so its direction depended on which question came up | `training.questions_per_step` (`grpo_batch_step`: the mean gradient of B questions; B = 1 is the old step bit for bit). On a T4, B = 8 gave 53.5 ± 0.6% sampled strict accuracy after 60 updates against 46.4 ± 2.0% (Welch p = 0.018, three seeds each, rule fixed in advance) at ~28 s per update against ~8; `base.yaml` uses 8, `run6.yaml` 1 |
 | The held-out evaluation answered one question per `generate` call: 13.6 min for the base model on a T4, longer than training | `evaluation.batch_size` (left-padded batches; 64 in `base.yaml`): on a T4 all 200 answers identical to one at a time at every size tried, greedy part 8.0 → 0.4 min, full evaluation 5.7 min (docs/RESULTS.md) |
