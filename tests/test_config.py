@@ -36,7 +36,11 @@ RUN6_DIFFERENCES = {("task", "version"): (2, 1),
                     ("evaluation", "k"): (8, 6),
                     ("evaluation", "batch_size"): (64, 1),
                     ("evaluation", "decoding"): ("on-policy", "legacy"),
-                    ("training", "questions_per_step"): (8, 1)}
+                    ("training", "questions_per_step"): (8, 1),
+                    ("algorithm", "advantage"): ("group_mean", "group_std"),
+                    ("algorithm", "loss_normalisation"): ("constant", "answer"),
+                    ("algorithm", "kl_estimator"): ("k2", "k3"),
+                    ("algorithm", "beta"): (0.0123, 0.04)}
 
 
 def test_run6_differs_from_base_only_where_it_reproduces_run6():

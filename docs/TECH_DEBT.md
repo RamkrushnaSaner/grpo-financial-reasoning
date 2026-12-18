@@ -34,22 +34,7 @@ decimals rather than loosen the tolerance.
 
 (B1, one question per update, is fixed: see the table at the end.)
 
-**B2. Dividing by the group std amplifies tiny differences.** In a group where
-every answer is wrong, the format bonus or tiny partial credits become
-full-size advantages. `algorithm.advantage: group_mean` (mean-centring only, as in
-Dr. GRPO) exists since roadmap step 3. On a T4, `configs/unbiased.yaml` (this
-and the B3 and B7 corrections, β = 0.04) was 5.1 pp worse than `base.yaml` (48.4%
-± 1.1 against 53.5% ± 0.6, p = 0.005) with 41% less KL, so `base.yaml` keeps
-`group_std`. Not yet separated: the corrections themselves, or the KL pull, which
-at the same β is relatively 2-3x stronger with mean-centred advantages.
-`notebooks/objective_matched_t4.ipynb` separates them: the same corrected runs with
-only β changed, to the value with the old relative strength (`matched_beta`).
-
-**B3. Per-answer length normalisation has a known length bias** (long wrong
-answers are penalised less per token). `algorithm.loss_normalisation: token`
-(DAPO) or `constant` (Dr. GRPO) exist since step 3; in the same comparison wrong
-answers became 1.7 tokens shorter (p = 0.03), but the arm was worse overall, so
-`base.yaml` keeps `answer`. No length blow-up was observed (mean length fell 57 → 47).
+(B2, dividing by the group's spread, and B3, per-answer length normalisation, are fixed: see the table at the end.)
 
 **B4. Every token gets the same advantage.** Shared arithmetic errors (probe A3)
 never discriminate within a group, so GRPO has no signal to fix them.
@@ -61,11 +46,7 @@ never discriminate within a group, so GRPO has no signal to fix them.
 determine" always gets the lowest reward in its group (probe D1 fabricated a
 number). Matters only if the task should include unanswerable questions.
 
-**B7. The k3 KL term pulls in the wrong direction.** Differentiating k3 gives the
-gradient of the forward KL(ref ‖ π), not of the KL(π ‖ ref) the objective names
-(checked exactly in `tests/test_objective.py`). `algorithm.kl_estimator: k2`
-follows KL(π ‖ ref) since step 3; `base.yaml` keeps k3, as DeepSeekMath does,
-after the same comparison (B2).
+(B7, the k3 KL term's gradient, is fixed: see the table at the end.)
 
 ## C. Measurement and engineering
 
@@ -120,6 +101,7 @@ numbers; its provenance note lists them.
 | The noise floor had not been measured (A2 before 2026-12-15) | `notebooks/noise_floor_t4.ipynb` on a T4: sd 2.75 pp of strict accuracy across seeds 1–3 of `base.yaml` in float32; what that implies is the new A2 |
 | The base-model evaluation cache ignored `model.dtype`: float32, float16 and bfloat16 shared one baseline (found in the 2026-12-15 review; no reported result affected) | `model.dtype` is in `EVAL_KEYS`, left out of the hash at `auto` so older caches stay valid; tested in `test_evaluation.py` and end to end in `test_cli.py`, and a mutation |
 | Three seeds could not resolve the differences training produces (A2 until 2026-12-16): on greedy strict accuracy the sd across seeds was 2.75 pp for an effect of +2.7 pp | The sampled strict accuracy (8 samples per question, all 200 questions) is the primary metric: on the noise-floor models it showed training as +23.2 ± 2.0 pp (signal-to-noise 11.7 against 1.0), so three seeds detect about 6 pp (docs/RESULTS.md) |
+| GRPO's objective as published had three biases (B2, B3, B7 until 2026-12-18): dividing by the group's spread gave a near-miss among wrong answers the push of a right answer; per-answer length normalisation pushed long wrong answers less per token; the k3 KL term's gradient is the forward KL's | `algorithm.advantage: group_mean`, `loss_normalisation: constant`, `kl_estimator: k2` (`tests/test_objective.py`), with β rescaled to keep the KL pull's relative strength (`matched_beta`: 0.04 → 0.0123). On a T4, at β 0.04 the corrections were 5.1 pp worse (a 2–3× stronger relative pull); at 0.0123 they matched the published objective (53.2 ± 0.8% against 53.5 ± 0.6%, 95% CI −2.0 to +1.3 pp). `base.yaml` uses them; `published.yaml` and `run6.yaml` keep GRPO as published |
 | Each optimizer update used one question's answers (B1 until 2026-12-17), so its direction depended on which question came up | `training.questions_per_step` (`grpo_batch_step`: the mean gradient of B questions; B = 1 is the old step bit for bit). On a T4, B = 8 gave 53.5 ± 0.6% sampled strict accuracy after 60 updates against 46.4 ± 2.0% (Welch p = 0.018, three seeds each, rule fixed in advance) at ~28 s per update against ~8; `base.yaml` uses 8, `run6.yaml` 1 |
 | The held-out evaluation answered one question per `generate` call: 13.6 min for the base model on a T4, longer than training | `evaluation.batch_size` (left-padded batches; 64 in `base.yaml`): on a T4 all 200 answers identical to one at a time at every size tried, greedy part 8.0 → 0.4 min, full evaluation 5.7 min (docs/RESULTS.md) |
 | The format bonus was paid for the tag alone ("The Answer: is 7 then 8"), from which the strict parser reads no answer | `task.strict_format`: the format reward and metric need an `Answer: <number>` the strict parser reads, so they agree with `correct_gated` and strict accuracy |

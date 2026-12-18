@@ -11,7 +11,10 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import same_training  # noqa: E402
 
-FAST = ["--set", "training.steps=2", "--set", "training.questions_per_step=2"]
+# the published objective, so that a change to the k3 KL term changes the update
+FAST = ["--set", "training.steps=2", "--set", "training.questions_per_step=2",
+        "--set", "algorithm.advantage=group_std", "--set", "algorithm.loss_normalisation=answer",
+        "--set", "algorithm.kl_estimator=k3", "--set", "algorithm.beta=0.04"]
 
 
 def _copy_src(tmp_path):

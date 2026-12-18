@@ -247,6 +247,21 @@ settings.
   same rule (adopt if the 95% Welch interval's lower end is above -2 points), plus the
   comparison with the first corrected runs (beta 0.04). If it fails, the corrections
   stay off.
+- **`base.yaml` uses the corrected objective** (T4, 2026-12-18, docs/RESULTS.md):
+  `advantage: group_mean`, `loss_normalisation: constant`, `kl_estimator: k2`,
+  `beta: 0.0123` (0.04 x (mean spread 0.308 + 1e-4), from the published-objective runs'
+  logs). Three seeds each: 53.2% +/- 0.8 sampled strict accuracy against 53.5% +/- 0.6
+  for the published objective, -0.3 pp (95% CI -1.97 to +1.3, Welch p = 0.59), inside
+  the rule's -2-point margin by 0.03; +4.8 pp over the same objective at beta 0.04
+  (p = 0.005), so the coefficient, not the corrections, had cost the accuracy.
+  Greedy -1.0 pp (p = 0.65); KL 0.060 against 0.052 per token. The new `base.yaml` is
+  exactly the tested configuration (same training fingerprint).
+- `configs/published.yaml`: GRPO's objective as published, the earlier `base.yaml`
+  (same training fingerprint, 80fee1b0a60e), the reference of every comparison up to
+  now. `run6.yaml` and `unbiased.yaml` state their objective and beta explicitly and
+  keep their fingerprints; `gated.yaml`, `smoke.yaml` and the ablations inherit the
+  corrected objective. `objective_t4.ipynb` and `objective_matched_t4.ipynb` compare
+  against `published.yaml`, and check reference runs with its settings.
 
 **Full-precision model**
 - `base.yaml` loads the model in float32 without 4-bit quantisation
