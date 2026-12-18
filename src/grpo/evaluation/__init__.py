@@ -11,7 +11,8 @@ from .report import (
     plot_training,
     render_report,
 )
+from .rounding import coarse_rounding, rounded_to
 
-__all__ = ["ask_both", "compare", "curve_table", "evaluate", "format_comparison",
+__all__ = ["ask_both", "coarse_rounding", "compare", "curve_table", "evaluate", "format_comparison",
            "plot_before_after", "plot_curve", "plot_training", "render_ab", "render_report",
-           "run_probes", "summarize_probes", "summarize_records"]
+           "rounded_to", "run_probes", "summarize_probes", "summarize_records"]
