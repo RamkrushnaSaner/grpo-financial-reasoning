@@ -58,4 +58,5 @@ Bugs 13 and 14 were found while building the first repository; 15–19 during th
 - **Check that every label can be derived from its own question.** A generator bug is invisible to every metric that trusts the labels.
 - **A coefficient keeps its number, not its meaning, when what it is weighed against changes scale.** Compare at matched strength, or say that the comparison is not.
 - **A design sized for one spread can be inconclusive at another.** Three seeds a side settled steps 2 and 3 (sd 0.6–0.8 points) but not the gated reward (sd 1.7): say so, rather than adding seeds until the answer suits.
+- **Run the old code twice before calling a GPU difference real.** On the T4 the same code and seed trained adapters 4.4e-6 apart; without that second run, step 5's 6.4e-6 would have looked like a change in training, when the logs (ρ exactly 1 in 360 updates) show it cannot be.
 - **Fix the decision rule before the run, and count the cost both ways.** Eight questions per update were adopted by a Welch test chosen in advance, and were judged per update; per minute of training, one question per update run longer did nearly as well on one seed.

@@ -68,8 +68,7 @@ reference-policy mechanism. Held-out greedy answers are batched
 (B·G rows); scoring them for the update is still one group at a time, which keeps
 memory at one group's graph. At μ = 1 without dropout the update reuses its own
 forward pass for the "old" log-probabilities instead of a separate one (roadmap
-step 5: one of the four or five forward-pass equivalents spent scoring each group;
-generation, most of the time, is unchanged). Log-probabilities
+step 5: 15% less time per update on a T4, 32.3 → 27.3 s). Log-probabilities
 are taken with `log_softmax` over the full vocabulary, which is numerically stable;
 gathering the chosen token's logit and subtracting `logsumexp` would only save the
 `[T, vocab]` intermediate, which 0.5B on a T4 does not need, and it changes the
@@ -85,6 +84,15 @@ on purpose; worth doing for a larger vocabulary or longer answers.
 
 **C6. `docs/LEARNING_NOTES.md` predates Run 6** and quotes some superseded
 numbers; its provenance note lists them.
+
+**C7. A T4 run does not repeat itself bit for bit.** The same code with the same
+seed trained adapters up to 4.4e-6 apart in 10 updates (`polish_t4.ipynb`): the
+answers sampled in training were identical, the evaluations after training were
+not. GPU kernels that add in a varying order are the likely cause. Differences of
+that size between runs with the same seed are noise, and
+`tools/same_training.py --real --repeat` measures them next to a change.
+`torch.use_deterministic_algorithms(True)` would probably remove them at some speed
+cost; not tried.
 
 ## Fixed in 2.1 (unreleased)
 
