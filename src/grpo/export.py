@@ -74,8 +74,6 @@ def export_run(run_dir, out_dir=None, merged: bool = False, verify: bool = True,
                n_check: int = 4, log=print) -> dict:
     """Write ``out_dir/adapter`` (and ``out_dir/merged``) and ``out_dir/export.json``.
     Raises if the run is not a trained Hugging Face run or a check fails."""
-    from peft import PeftModel
-
     from .config import from_dict
     from .model import load_base_model, load_policy
     from .training import load_trained
@@ -91,6 +89,11 @@ def export_run(run_dir, out_dir=None, merged: bool = False, verify: bool = True,
     if merged and cfg.model.load_in_4bit:
         raise ValueError("merging into 4-bit weights would round the adapter away; export the "
                          "adapter alone, or retrain with model.load_in_4bit: false")
+    try:
+        from peft import PeftModel
+    except ImportError as e:
+        raise ValueError(f"grpo export needs transformers and peft (pip install -e '.[train]'): "
+                         f"{e}") from None
     out = Path(out_dir) if out_dir else run_dir / "export"
     at = f" at revision {cfg.model.revision}" if cfg.model.revision else ""
     log(f"loading {cfg.model.name}{at} and the adapter of {run_dir}")
