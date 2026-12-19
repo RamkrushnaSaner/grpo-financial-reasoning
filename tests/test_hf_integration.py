@@ -352,6 +352,31 @@ def test_export_writes_a_standard_peft_adapter_that_reproduces_the_policy(tiny_q
     assert json.loads((tmp_path / "out" / "export.json").read_text())["adapter_sha256"]
 
 
+def test_the_export_answers_the_same_with_transformers_and_peft_alone(tiny_qwen, tmp_path):
+    """tools/check_export.py, which uses no code of this project, reproduces the
+    trained policy's recorded answers from the export, and notices when one differs."""
+    import sys
+    from pathlib import Path
+
+    from grpo.export import export_run
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+    import check_export
+    run_dir, _ = _trained_run(tiny_qwen, tmp_path)
+    out = tmp_path / "out"
+    rec = export_run(run_dir, out, merged=True, n_check=3, log=lambda *a: None)
+    assert len(rec["questions"]) == 3 and all("answer" in q for q in rec["questions"])
+    assert rec["greedy_settings"]["do_sample"] is False
+    report = tmp_path / "check.json"
+    assert check_export.main([str(out), "--json", str(report)]) == 0
+    result = json.loads(report.read_text())
+    assert result["adapter_same"] == 3 and result["merged_same"] == 3
+    rec["questions"][1]["answer"] += " (not what the policy said)"
+    (out / "export.json").write_text(json.dumps(rec))
+    assert check_export.main([str(out), "--json", str(report)]) == 1
+    result = json.loads(report.read_text())
+    assert result["adapter_same"] == 2 and result["merged_same"] == 2
+
+
 def test_export_refuses_what_it_cannot_export(tiny_qwen, tmp_path):
     from grpo.export import export_run
     with pytest.raises(ValueError, match="no finished run"):

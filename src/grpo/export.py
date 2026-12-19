@@ -21,7 +21,7 @@ greedy answers.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List
 
 import torch
 
@@ -31,7 +31,8 @@ ADAPTER_TOLERANCE = 1e-5     # max |logit difference|: the same weights, reloade
 MERGED_TOLERANCE = 1e-3      # the adapter folded into the weights: rounding only
 
 
-def _prompts(cfg, tokenizer, n: int) -> List[torch.Tensor]:
+def _questions(cfg, tokenizer, n: int) -> List[dict]:
+    """The first ``n`` held-out questions: index, chat messages and prompt ids."""
     from .algorithm import build_prompt_ids
     from .data import build_task
 
@@ -40,27 +41,33 @@ def _prompts(cfg, tokenizer, n: int) -> List[torch.Tensor]:
             self.tokenizer, self.device = tok, torch.device("cpu")
 
     task = build_task(cfg.task)
-    return [build_prompt_ids(_Tok(tokenizer), task.messages(task[i]))
-            for i in task.heldout_indices()[:n]]
+    out = []
+    for i in task.heldout_indices()[:n]:
+        messages = task.messages(task[i])
+        out.append(dict(index=i, messages=messages,
+                        ids=build_prompt_ids(_Tok(tokenizer), messages)))
+    return out
 
 
-def _compare(reference, candidate, prompts: List[torch.Tensor], max_new_tokens: int,
-             pad_id: Optional[int]) -> Dict[str, object]:
-    """Largest next-token logit difference over every prompt position, and whether
-    greedy decoding gives the same answer tokens."""
-    worst, same = 0.0, []
-    for ids in prompts:
-        ids_r = ids.to(next(reference.parameters()).device)
-        ids_c = ids.to(next(candidate.parameters()).device)
+def _compare(reference, candidate, questions: List[dict], greedy_kw: dict,
+             tokenizer) -> Dict[str, object]:
+    """Largest next-token logit difference over every prompt position, whether greedy
+    decoding (as the evaluation decodes one question) gives the same answer tokens, and
+    the reference's answers."""
+    worst, same, answers = 0.0, [], []
+    for q in questions:
+        ids_r = q["ids"].to(next(reference.parameters()).device)
+        ids_c = q["ids"].to(next(candidate.parameters()).device)
         with torch.no_grad():
             a = reference(ids_r).logits.float().cpu()
             b = candidate(ids_c).logits.float().cpu()
             worst = max(worst, float((a - b).abs().max()))
-            kw = dict(do_sample=False, max_new_tokens=max_new_tokens, pad_token_id=pad_id)
-            ga = reference.generate(ids_r, attention_mask=torch.ones_like(ids_r), **kw).cpu()
-            gb = candidate.generate(ids_c, attention_mask=torch.ones_like(ids_c), **kw).cpu()
+            ga = reference.generate(ids_r, **greedy_kw).cpu()
+            gb = candidate.generate(ids_c, **greedy_kw).cpu()
         same.append(bool(ga.shape == gb.shape and torch.equal(ga, gb)))
-    return dict(max_abs_logit_diff=worst, same_greedy=sum(same), prompts=len(same))
+        answers.append(tokenizer.decode(ga[0, ids_r.shape[1]:], skip_special_tokens=True))
+    return dict(max_abs_logit_diff=worst, same_greedy=sum(same), prompts=len(same),
+                answers=answers)
 
 
 def export_run(run_dir, out_dir=None, merged: bool = False, verify: bool = True,
@@ -103,16 +110,23 @@ def export_run(run_dir, out_dir=None, merged: bool = False, verify: bool = True,
                   adapter_sha256=file_sha256(run_dir / "adapter.pt"),
                   adapter=str(adapter_dir),
                   files=sorted(p.name for p in adapter_dir.iterdir()))
-    pad_id = policy.tokenizer.pad_token_id
-    prompts = _prompts(cfg, policy.tokenizer, n_check) if (verify or merged) else []
-    max_new = cfg.sampling.max_new_tokens
+    from .algorithm.rollout import decoding_kwargs
+    greedy_kw = dict(decoding_kwargs(cfg.evaluation.decoding, sample=False),
+                     pad_token_id=policy.tokenizer.pad_token_id)
+    questions = _questions(cfg, policy.tokenizer, n_check) if verify else []
     if verify:
         log("checking: reloading the exported adapter onto a fresh base model")
         reloaded = PeftModel.from_pretrained(load_base_model(cfg.model), str(adapter_dir)).eval()
-        check = _compare(policy.model, reloaded, prompts, max_new, pad_id)
+        check = _compare(policy.model, reloaded, questions, greedy_kw, policy.tokenizer)
+        answers = check.pop("answers")
         record["adapter_check"] = check
+        # what anyone can rerun with transformers + peft alone, and must get the same
+        record["greedy_settings"] = greedy_kw
+        record["questions"] = [dict(index=q["index"], messages=q["messages"], answer=a)
+                               for q, a in zip(questions, answers, strict=True)]
         del reloaded
-        if check["max_abs_logit_diff"] > ADAPTER_TOLERANCE or check["same_greedy"] < len(prompts):
+        if (check["max_abs_logit_diff"] > ADAPTER_TOLERANCE
+                or check["same_greedy"] < len(questions)):
             raise RuntimeError(f"the exported adapter does not reproduce the policy: {check}")
     if merged:
         log("merging the adapter into the base weights")
@@ -129,13 +143,14 @@ def export_run(run_dir, out_dir=None, merged: bool = False, verify: bool = True,
             if torch.cuda.is_available():
                 kwargs["device_map"] = "auto"
             model = AutoModelForCausalLM.from_pretrained(str(merged_dir), **kwargs).eval()
-            check = _compare(policy.model, model, prompts, max_new, pad_id)
+            check = _compare(policy.model, model, questions, greedy_kw, policy.tokenizer)
+            check.pop("answers")
             record["merged_check"] = check
             if (check["max_abs_logit_diff"] > MERGED_TOLERANCE
-                    or check["same_greedy"] < len(prompts)):
+                    or check["same_greedy"] < len(questions)):
                 raise RuntimeError(f"the merged model does not reproduce the policy: {check}")
         del model
     save_json_atomic(record, out / "export.json")
     log(f"exported to {out}"
-        + (f" (checked on {len(prompts)} held-out questions)" if verify else ""))
+        + (f" (checked on {len(questions)} held-out questions)" if verify else ""))
     return record
