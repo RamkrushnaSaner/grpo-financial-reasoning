@@ -77,6 +77,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--fresh", action="store_true",
                    help="discard the progress of an interrupted evaluation")
 
+    p = sub.add_parser("errors", help="why answers are wrong: every wrong greedy answer of "
+                                      "finished runs (and of the base model), by cause")
+    p.add_argument("run_dirs", nargs="+", metavar="RUN_DIR")
+    p.add_argument("--out", help="write the tables and every wrong answer here (JSON)")
+    p.add_argument("--no-baseline", action="store_true",
+                   help="leave out the base model's evaluation")
+
     p = sub.add_parser("export", help="write a trained run as a standard peft adapter "
                                       "(and optionally a merged model), then check it")
     p.add_argument("run_dir", help="a finished run directory (train.json, adapter.pt)")
@@ -204,6 +211,23 @@ def cmd_ask(args) -> None:
     print(render_ab(sample, out))
 
 
+def cmd_errors(args) -> None:
+    from .evaluation.errors import analyse, format_table
+    from .utils import save_json_atomic
+    try:
+        result = analyse(args.run_dirs, baseline=not args.no_baseline)
+    except ValueError as e:
+        raise SystemExit(f"errors: {e}") from None
+    print("\nwrong greedy answers by cause, all runs together:")
+    print(format_table(result["pooled"]))
+    if result["baseline"]:
+        print("\nthe base model:")
+        print(format_table(result["baseline"]["by_type"]))
+    if args.out:
+        save_json_atomic(result, args.out)
+        print(f"\nevery wrong answer: {args.out}")
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "validate":
@@ -234,6 +258,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         cmd_ask(args)
     elif args.command == "evaluate":
         cmd_evaluate(args)
+    elif args.command == "errors":
+        cmd_errors(args)
     elif args.command == "export":
         from .export import export_run
         try:

@@ -2,7 +2,7 @@
 
 **A small, verified, modular implementation of Group Relative Policy Optimization (the RL algorithm behind DeepSeekMath and DeepSeek-R1), applied to verifiable financial reasoning on Qwen2.5-0.5B-Instruct.**
 
-![python](https://img.shields.io/badge/python-3.10%2B-blue) ![pytorch](https://img.shields.io/badge/pytorch-2.1%2B-ee4c2c) ![license](https://img.shields.io/badge/license-MIT-green) ![tests](https://img.shields.io/badge/tests-368-brightgreen)
+![python](https://img.shields.io/badge/python-3.10%2B-blue) ![pytorch](https://img.shields.io/badge/pytorch-2.1%2B-ee4c2c) ![license](https://img.shields.io/badge/license-MIT-green) ![tests](https://img.shields.io/badge/tests-388-brightgreen)
 
 No TRL and no wrappers: rollouts, rewards, group-relative advantages, the clipped surrogate, the KL penalty to a reference policy and the update are written out and tested. Tasks, reward components, advantage estimators, losses and model loaders are registered by name and chosen in a YAML file, so a new experiment changes one block of config and at most one function. It trains on a free Colab T4 in about 16 minutes.
 
@@ -102,7 +102,8 @@ src/grpo/
   model.py          the LoRA policy (adapter state machine) and model loaders
   testing.py        tiny CPU stand-in model for tests and cpu_smoke
   training.py       the training loop: telemetry, metrics stream, fingerprinted checkpoint
-  evaluation/       held-out evaluation, base-vs-trained probe, paired comparison, report
+  evaluation/       held-out evaluation, base-vs-trained probe, paired comparison, report,
+                    why answers are wrong (`grpo errors`)
   experiment.py     run directories, manifests, cached stages, pipeline, sweeps
   tracking.py       run log and metrics.jsonl
   stats.py          pass@k, McNemar, paired bootstrap, Holm, window means, Welch t-test
@@ -114,7 +115,7 @@ src/grpo/
   cli.py            the `grpo` command
 tests/              CPU test suite (+ an optional Hugging Face integration test)
 docs/               ARCHITECTURE, METHOD, RESULTS, LESSONS, TECH_DEBT, LEARNING_NOTES
-notebooks/          quickstart_colab.ipynb; phase0_t4_diagnostics.ipynb; precision_t4.ipynb; noise_floor_t4.ipynb; batched_eval_t4.ipynb; sampled_eval_t4.ipynb; learning_curve_t4.ipynb; batched_training_t4.ipynb; batched_seeds_t4.ipynb; objective_t4.ipynb; objective_matched_t4.ipynb; reward_t4.ipynb; polish_t4.ipynb; archive/ (Run 6)
+notebooks/          quickstart_colab.ipynb; phase0_t4_diagnostics.ipynb; precision_t4.ipynb; noise_floor_t4.ipynb; batched_eval_t4.ipynb; sampled_eval_t4.ipynb; learning_curve_t4.ipynb; batched_training_t4.ipynb; batched_seeds_t4.ipynb; objective_t4.ipynb; objective_matched_t4.ipynb; reward_t4.ipynb; polish_t4.ipynb; errors_cpu.ipynb; archive/ (Run 6)
 tools/              mutation_test.py (reintroduce historical bugs); same_training.py (does a code change
                     leave training unchanged?); check_export.py (reload an export with transformers
                     + peft alone); tolerance_study.py
@@ -175,6 +176,7 @@ grpo evaluate CONFIG [--run-dir DIR] [--out FILE]  # evaluate the base model or 
 grpo diagnose CONFIG [--out FILE]               # model commit, sampling gap, step speed
 grpo precision CONFIG [--out FILE]              # which weight precision to use on this GPU
 grpo export RUN_DIR [--out DIR] [--merged]      # the trained adapter in the standard peft format
+grpo errors RUN_DIR ... [--out FILE]            # every wrong greedy answer, sorted by cause
 ```
 
 Each run writes `<output_dir>/<name>/` (the name defaults to the config file's stem): the resolved `config.yaml`, a `manifest.json` (settings fingerprints, library versions, git commit, command, hardware, the model commit and parameter dtypes actually loaded, time per stage, peak GPU memory), `run.log`, `metrics.jsonl` (one record per step: loss, gradient norm, KL, clip fraction, reward statistics, truncation, entropy, all-wrong groups, telemetry), `train.json`, `adapter.pt`, `eval_after.json` (with per-question records), `comparison.json`, `probes.json`, `report.md` and plots. Base-model evaluations are cached in `<output_dir>/_baselines/` and shared across runs with the same model (name, revision, 4-bit, precision), task and evaluation settings. `evaluation.batch_size` answers that many held-out questions per `generate` call (left-padded); 1 is the original one-at-a-time evaluation. On a T4, batches of 64 gave all 200 answers identical and cut the base-model evaluation from 13.6 to 5.7 minutes (`base.yaml` uses 64, `run6.yaml` 1). `grpo evaluate` re-scores the base model or a saved adapter under any evaluation settings, without retraining. With `evaluation.curve_every: N`, training also takes a held-out mini-test every N steps (the first `curve_n` questions, `curve_k` samples each) and before step 1: the progress chart, in `train.json`, `report.md` and `curve.png`; its random numbers are set aside, so training is identical with or without it.
@@ -281,7 +283,7 @@ The same pattern covers tasks (`grpo.data.TASKS`), reward components (`grpo.rewa
 | the export checks the trained model against itself | `test_export_check_catches_an_export_that_does_not_reproduce_the_policy` |
 | the export writes an untrained adapter | `test_export_writes_a_standard_peft_adapter_that_reproduces_the_policy` |
 
-89 of 89 mutations make the suite fail (`make mutation` reruns the check; `test_every_mutation_still_applies` fails fast if a refactor retires one). The golden test (`test_update_matches_the_original_implementation`) additionally catches every mutation of the update itself, on both AVX-512 and generic CPU kernels.
+91 of 91 mutations make the suite fail (`make mutation` reruns the check; `test_every_mutation_still_applies` fails fast if a refactor retires one). The golden test (`test_update_matches_the_original_implementation`) additionally catches every mutation of the update itself, on both AVX-512 and generic CPU kernels.
 
 ---
 

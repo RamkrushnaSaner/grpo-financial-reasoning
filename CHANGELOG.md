@@ -326,6 +326,19 @@ settings.
   reproduces the trained model exactly (logit difference 0.0; merged model 2.4e-4),
   and transformers + peft alone give the same answers to 8 of 8 questions.
 
+**Why answers are wrong (after the roadmap)**
+- `grpo errors RUN_DIR ... [--out FILE] [--no-baseline]` (`grpo.evaluation.errors`):
+  every strictly wrong greedy answer of finished runs, and of the base model's
+  evaluation in `_baselines/`, sorted into one cause. The checks run in this order:
+  no `Answer: <number>`; a named wrong formula on the question's own numbers (1%),
+  for example dividing by the new revenue, the increase only, two of three quarters,
+  or the worked example's 25; sign; scale (×10 to ×1000); a slip in a written
+  calculation (`expression = result` off by more than 1%; percent conversions are
+  not slips); a near miss within 2%; other. Reported per question type, with each
+  wrong answer's text, label and how many of its 8 samples were right.
+- `notebooks/errors_cpu.ipynb` runs it on the three `base.yaml` runs, with no GPU.
+- 20 tests and 2 mutations.
+
 **Full-precision model**
 - `base.yaml` loads the model in float32 without 4-bit quantisation
   (`load_in_4bit: false`, `dtype: float32`), pinned to
