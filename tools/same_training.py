@@ -9,6 +9,7 @@ meant to leave the default path alone must leave these identical.
 
     python tools/same_training.py REF [--config C] [--set key=value ...] [--json OUT]
     python tools/same_training.py --ref-src DIR ...     # an earlier src/ directory
+    python tools/same_training.py REF --real [--repeat] ...   # the config's own model, GPU
 
 REF is a git commit (checked out in a temporary worktree). Settings added after
 REF are left out while they hold the value that reproduces the earlier behaviour
@@ -19,6 +20,13 @@ code paths the CPU model runs (sampling, rewards, advantages, the loss, the upda
 batched updates, evaluation); code that runs only on a GPU (4-bit loading,
 CUDA-specific branches) is not covered, so the list of changed files is reported
 next to the verdict.
+
+``--real`` keeps the config's own model and lets the runs use the GPU (keep them
+short with ``--set``): the same comparison for the code that runs there, plus the
+training minutes of each run and the largest difference between the adapters. A GPU
+need not repeat itself bit for bit, so ``--repeat`` also trains the earlier code a
+second time: if that differs too, the difference is the GPU's run-to-run noise, not
+the change.
 """
 from __future__ import annotations
 
@@ -44,20 +52,44 @@ def resolved_settings(config: str, sets: list) -> dict:
     return d
 
 
-def run(src: Path, settings_file: Path, out: Path) -> subprocess.CompletedProcess:
-    env = {**os.environ, "PYTHONPATH": str(src), "CUDA_VISIBLE_DEVICES": "",
-           "HF_HUB_OFFLINE": "1", "PYTHON_COLORS": "0", "NO_COLOR": "1"}
+def run(src: Path, settings_file: Path, out: Path, real: bool = False
+        ) -> subprocess.CompletedProcess:
+    env = {**os.environ, "PYTHONPATH": str(src), "PYTHON_COLORS": "0", "NO_COLOR": "1",
+           **({} if real else {"CUDA_VISIBLE_DEVICES": "", "HF_HUB_OFFLINE": "1"})}
     return subprocess.run([sys.executable, "-m", "grpo", "run", str(settings_file),
                            "--no-probes", "--set", f"experiment.output_dir={out}"],
                           cwd=out, env=env, capture_output=True, text=True)
 
 
+def adapters(a: Path, b: Path):
+    import torch
+    ta = torch.load(a / "adapter.pt", map_location="cpu")
+    tb = torch.load(b / "adapter.pt", map_location="cpu")
+    return tuple(t.get("state_dict", t) if isinstance(t, dict) else t for t in (ta, tb))
+
+
+def max_adapter_diff(a: Path, b: Path):
+    """Largest |difference| between the two adapters' tensors (None if their shapes differ)."""
+    ta, tb = adapters(a, b)
+    if ta.keys() != tb.keys() or any(ta[k].shape != tb[k].shape for k in ta):
+        return None
+    return max((float((ta[k].float() - tb[k].float()).abs().max()) for k in ta), default=0.0)
+
+
+def minutes(d: Path) -> float:
+    return json.loads((d / "train.json").read_text())["minutes"]
+
+
+def device(d: Path):
+    manifest = d / "manifest.json"
+    return (json.loads(manifest.read_text()).get("hardware", {}).get("device")
+            if manifest.exists() else None)
+
+
 def compare(a: Path, b: Path) -> dict:
     import torch
     out = {}
-    ta = torch.load(a / "adapter.pt", map_location="cpu")
-    tb = torch.load(b / "adapter.pt", map_location="cpu")
-    ta, tb = (t.get("state_dict", t) if isinstance(t, dict) else t for t in (ta, tb))
+    ta, tb = adapters(a, b)
     out["adapter"] = (ta.keys() == tb.keys()
                       and all(torch.equal(ta[k], tb[k]) for k in ta))
     ja, jb = (json.loads((d / "train.json").read_text()) for d in (a, b))
@@ -83,13 +115,18 @@ def main(argv=None) -> int:
     ap.add_argument("--config", default=str(ROOT / "configs" / "cpu_smoke.yaml"))
     ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
     ap.add_argument("--json", help="write the result here as JSON")
+    ap.add_argument("--real", action="store_true",
+                    help="the config's own model, on the GPU if there is one")
+    ap.add_argument("--repeat", action="store_true",
+                    help="also train the earlier code a second time (run-to-run noise)")
     args = ap.parse_args(argv)
     if bool(args.ref) == bool(args.ref_src):
         ap.error("give REF or --ref-src, not both")
-    sets = ["model.loader=tiny", "model.load_in_4bit=false", "evaluation.probes=false", *args.set]
+    stand_in = [] if args.real else ["model.loader=tiny", "model.load_in_4bit=false"]
+    sets = [*stand_in, "evaluation.probes=false", *args.set]
     tmp = Path(tempfile.mkdtemp(prefix="same_training_"))
     worktree = None
-    result = dict(ref=args.ref or args.ref_src, settings=sets, identical=False)
+    result = dict(ref=args.ref or args.ref_src, settings=sets, real=args.real, identical=False)
     try:
         if args.ref:
             worktree = tmp / "ref"
@@ -107,16 +144,26 @@ def main(argv=None) -> int:
         import yaml
         settings_file.write_text(yaml.safe_dump(settings, sort_keys=False))
         dirs = {}
-        for name, src in (("reference", ref_src), ("current", ROOT / "src")):
+        names = [("reference", ref_src), ("current", ROOT / "src")]
+        if args.repeat:
+            names.append(("reference_again", ref_src))
+        for name, src in names:
             out = tmp / name
             out.mkdir()
-            r = run(src, settings_file, out)
+            r = run(src, settings_file, out, real=args.real)
             if r.returncode != 0:
                 result["error"] = f"the {name} code failed:\n{r.stderr[-3000:]}"
                 return _finish(result, args, 2)
             dirs[name] = out / settings["experiment"]["name"]
         result["checks"] = compare(dirs["reference"], dirs["current"])
         result["identical"] = all(result["checks"].values())
+        result["max_adapter_diff"] = max_adapter_diff(dirs["reference"], dirs["current"])
+        result["minutes"] = {name: round(minutes(d), 3) for name, d in dirs.items()}
+        result["devices"] = {name: device(d) for name, d in dirs.items()}
+        if args.repeat:
+            result["repeat_checks"] = compare(dirs["reference"], dirs["reference_again"])
+            result["repeat_max_adapter_diff"] = max_adapter_diff(dirs["reference"],
+                                                                 dirs["reference_again"])
         return _finish(result, args, 0 if result["identical"] else 1)
     finally:
         if worktree is not None:
@@ -134,6 +181,16 @@ def _finish(result: dict, args, code: int) -> int:
         verdict = "IDENTICAL" if result["identical"] else "DIFFERENT"
         print(f"{verdict}: " + ", ".join(f"{k} {'same' if v else 'differs'}"
                                          for k, v in result["checks"].items()))
+        if not result["identical"]:
+            print(f"largest adapter difference: {result.get('max_adapter_diff')}")
+        if "repeat_checks" in result:
+            same = all(result["repeat_checks"].values())
+            print("the earlier code trained twice: " + ("identical" if same else
+                  f"different too (largest adapter difference "
+                  f"{result['repeat_max_adapter_diff']}): run-to-run noise"))
+        if result.get("real"):
+            print("training minutes: " + ", ".join(f"{k} {v:.2f}"
+                                                   for k, v in result["minutes"].items()))
     if result.get("changed_files"):
         print("files changed under src/ since the reference: " + ", ".join(result["changed_files"]))
     return code

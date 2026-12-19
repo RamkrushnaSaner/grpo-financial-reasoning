@@ -122,13 +122,11 @@ def load_policy(model_cfg) -> Policy:
     return MODEL_LOADERS.get(model_cfg.loader)(model_cfg)
 
 
-@MODEL_LOADERS.register("hf_lora")
-def load_hf_lora(model_cfg) -> Policy:
-    """A Hugging Face causal LM with LoRA adapters; 4-bit NF4 base by default (QLoRA)."""
-    from peft import LoraConfig, get_peft_model
-    from transformers import AutoModelForCausalLM, AutoTokenizer
-
-    tokenizer = AutoTokenizer.from_pretrained(model_cfg.name, revision=model_cfg.revision)
+def load_base_model(model_cfg):
+    """The frozen Hugging Face base model exactly as ``hf_lora`` loads it (revision,
+    dtype, 4-bit quantisation, device placement), without adapters. ``grpo export``
+    uses it to reload an exported adapter the way anyone else would."""
+    from transformers import AutoModelForCausalLM
     kwargs: dict = {"revision": model_cfg.revision}
     if model_cfg.dtype != "auto":             # "auto": the call as before the setting existed
         kwargs["dtype"] = getattr(torch, model_cfg.dtype)
@@ -140,7 +138,17 @@ def load_hf_lora(model_cfg) -> Policy:
         kwargs["device_map"] = "auto"
     elif torch.cuda.is_available():
         kwargs["device_map"] = "auto"
-    model = AutoModelForCausalLM.from_pretrained(model_cfg.name, **kwargs)
+    return AutoModelForCausalLM.from_pretrained(model_cfg.name, **kwargs)
+
+
+@MODEL_LOADERS.register("hf_lora")
+def load_hf_lora(model_cfg) -> Policy:
+    """A Hugging Face causal LM with LoRA adapters; 4-bit NF4 base by default (QLoRA)."""
+    from peft import LoraConfig, get_peft_model
+    from transformers import AutoTokenizer
+
+    tokenizer = AutoTokenizer.from_pretrained(model_cfg.name, revision=model_cfg.revision)
+    model = load_base_model(model_cfg)
     model = get_peft_model(model, LoraConfig(
         r=model_cfg.lora_r, lora_alpha=model_cfg.lora_alpha, lora_dropout=model_cfg.lora_dropout,
         bias="none", task_type="CAUSAL_LM", target_modules=list(model_cfg.target_modules)))

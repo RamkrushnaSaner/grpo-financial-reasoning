@@ -69,6 +69,29 @@ def loss_settings(cfg) -> Dict[str, object]:
     return out
 
 
+DROPOUT_SETTINGS = ("attention_dropout", "hidden_dropout", "attn_pdrop", "resid_pdrop",
+                    "embd_pdrop", "hidden_dropout_prob", "attention_probs_dropout_prob")
+
+
+def one_pass(policy, cfg) -> bool:
+    """True when the rollout policy IS the policy being updated, so its log-probs
+    need no pass of their own: one inner epoch (mu = 1) and no dropout anywhere in
+    the model. Then rho = exp(logp_new - logp_old) == 1 exactly, and one pass with
+    grad gives logp_new, its detached copy as logp_old, and the entropy (as TRL's
+    GRPO does with one iteration). With dropout or mu > 1 the separate no-grad pass
+    is kept, since there logp_old differs from logp_new (``run6.yaml``, LoRA dropout
+    0.05, keeps it). Read from the model itself, not the config, so a policy built
+    any other way is judged by what it will actually compute."""
+    if cfg.algorithm.mu != 1:
+        return False
+    model = policy.model
+    if any(isinstance(m, torch.nn.Dropout) and m.p > 0 for m in model.modules()):
+        return False
+    model_cfg = getattr(model, "config", None)
+    return not any(isinstance(getattr(model_cfg, k, None), (int, float))
+                   and getattr(model_cfg, k) > 0 for k in DROPOUT_SETTINGS)
+
+
 def grpo_step(policy, prompt_ids: torch.Tensor, sample: dict, reward, optimizer,
               cfg) -> StepResult:
     """``cfg`` is the full ``Config`` (algorithm, sampling and training sections)."""
@@ -93,13 +116,21 @@ def grpo_step(policy, prompt_ids: torch.Tensor, sample: dict, reward, optimizer,
 
     mask = completion_mask(algo.group_size, seqs.shape[1], plen, lengths, policy.device)  # 4
     logp_ref = per_token_logps(policy, seqs, use_adapter=False)                         # 5
-    logp_old, entropy = per_token_logps(policy, seqs, use_adapter=True, with_entropy=True)
-    logp_old = logp_old.detach()
-    result.entropy = float(entropy[mask > 0].mean()) if mask.any() else None
+    single = one_pass(policy, cfg)
+    if not single:
+        logp_old, entropy = per_token_logps(policy, seqs, use_adapter=True, with_entropy=True)
+        logp_old = logp_old.detach()
+        result.entropy = float(entropy[mask > 0].mean()) if mask.any() else None
 
     policy.model.train()
     for epoch in range(algo.mu):                                                        # 6
-        logp_new = per_token_logps(policy, seqs, use_adapter=True, requires_grad=True)
+        if single:
+            logp_new, entropy = per_token_logps(policy, seqs, use_adapter=True,
+                                                requires_grad=True, with_entropy=True)
+            logp_old = logp_new.detach()
+            result.entropy = float(entropy[mask > 0].mean()) if mask.any() else None
+        else:
+            logp_new = per_token_logps(policy, seqs, use_adapter=True, requires_grad=True)
         if epoch == 0:
             # Direct check of the rho == 1 identity; the clip fraction is only an
             # indirect symptom (small deviations never cross the +/-epsilon bound).
@@ -177,7 +208,8 @@ def grpo_batch_step(policy, prompts: List[torch.Tensor], samples: List[dict], re
     loss_fn = LOSSES.get(algo.loss)
     stop_ids = policy.stop_token_ids()
     out = BatchResult(groups=[])
-    work = []                                   # (seqs, mask, logp_ref, logp_old, adv)
+    single = one_pass(policy, cfg)
+    work = []                     # (group, seqs, mask, logp_ref, logp_old or None, adv)
     for (seqs, plen), sample in zip(generate_groups(policy, prompts, algo.group_size,
                                                     cfg.sampling), samples, strict=True):
         lengths = true_lengths(seqs, plen, stop_ids)
@@ -193,9 +225,12 @@ def grpo_batch_step(policy, prompts: List[torch.Tensor], samples: List[dict], re
             continue
         mask = completion_mask(algo.group_size, seqs.shape[1], plen, lengths, policy.device)
         logp_ref = per_token_logps(policy, seqs, use_adapter=False)
-        logp_old, entropy = per_token_logps(policy, seqs, use_adapter=True, with_entropy=True)
-        g.entropy = float(entropy[mask > 0].mean()) if mask.any() else None
-        work.append((g, seqs, mask, logp_ref, logp_old.detach(), adv))
+        logp_old = None
+        if not single:
+            logp_old, entropy = per_token_logps(policy, seqs, use_adapter=True, with_entropy=True)
+            g.entropy = float(entropy[mask > 0].mean()) if mask.any() else None
+            logp_old = logp_old.detach()
+        work.append((g, seqs, mask, logp_ref, logp_old, adv))
     out.informative = len(work)
     if not work:
         return out                                                          # skip
@@ -205,7 +240,13 @@ def grpo_batch_step(policy, prompts: List[torch.Tensor], samples: List[dict], re
         optimizer.zero_grad()
         losses, kls, clips = [], [], []
         for g, seqs, mask, logp_ref, logp_old, adv in work:
-            logp_new = per_token_logps(policy, seqs, use_adapter=True, requires_grad=True)
+            if single:
+                logp_new, entropy = per_token_logps(policy, seqs, use_adapter=True,
+                                                    requires_grad=True, with_entropy=True)
+                logp_old = logp_new.detach()
+                g.entropy = float(entropy[mask > 0].mean()) if mask.any() else None
+            else:
+                logp_new = per_token_logps(policy, seqs, use_adapter=True, requires_grad=True)
             if epoch == 0:
                 with torch.no_grad():
                     dev = (torch.exp(logp_new - logp_old) - 1.0).abs()

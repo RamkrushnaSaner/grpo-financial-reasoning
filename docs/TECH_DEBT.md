@@ -66,11 +66,20 @@ reference-policy mechanism. Held-out greedy answers are batched
 8.0 → 0.4 min), and so are the samples since step 1b. Training with
 `training.questions_per_step` B > 1 samples the B questions' groups in one call
 (B·G rows); scoring them for the update is still one group at a time, which keeps
-memory at one group's graph.
+memory at one group's graph. At μ = 1 without dropout the update reuses its own
+forward pass for the "old" log-probabilities instead of a separate one (roadmap
+step 5: one of the four or five forward-pass equivalents spent scoring each group;
+generation, most of the time, is unchanged). Log-probabilities
+are taken with `log_softmax` over the full vocabulary, which is numerically stable;
+gathering the chosen token's logit and subtracting `logsumexp` would only save the
+`[T, vocab]` intermediate, which 0.5B on a T4 does not need, and it changes the
+rounding, so it would end the bit-for-bit match with every earlier run. Left as is
+on purpose; worth doing for a larger vocabulary or longer answers.
 
-**C4. The adapter is a raw tensor file** (`adapter.pt`), loadable by
-`Policy.load_adapter` only. Using it elsewhere needs a conversion to a peft
-adapter (`save_pretrained`).
+**C4. Fixed (roadmap step 5):** `adapter.pt` is the project's own format, but
+`grpo export RUN_DIR` writes the same weights as a standard peft adapter (and with
+`--merged` a standalone model) and checks that they reproduce the trained policy;
+`tools/check_export.py` reloads them with transformers + peft alone.
 
 **C5. The probe set has 15 questions**: it shows *what* changed, not how much.
 

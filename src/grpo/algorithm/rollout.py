@@ -155,6 +155,7 @@ def per_token_logps(policy, seqs: torch.Tensor, use_adapter: bool = True, chunk:
                 lp = torch.log_softmax(logits.float(), dim=-1)
                 outs.append(lp.gather(2, b[:, 1:].unsqueeze(-1)).squeeze(-1))
                 if with_entropy:
-                    ents.append(-(lp.exp() * lp).sum(-1).detach())
+                    with torch.no_grad():               # telemetry: no graph, even in a grad pass
+                        ents.append(-(lp.exp() * lp).sum(-1))
     logps = torch.cat(outs, 0)
     return (logps, torch.cat(ents, 0)) if with_entropy else logps

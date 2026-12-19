@@ -77,6 +77,17 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--fresh", action="store_true",
                    help="discard the progress of an interrupted evaluation")
 
+    p = sub.add_parser("export", help="write a trained run as a standard peft adapter "
+                                      "(and optionally a merged model), then check it")
+    p.add_argument("run_dir", help="a finished run directory (train.json, adapter.pt)")
+    p.add_argument("--out", help="output directory (default: <run_dir>/export)")
+    p.add_argument("--merged", action="store_true",
+                   help="also write a standalone model with the adapter merged into the weights")
+    p.add_argument("--no-verify", action="store_true",
+                   help="skip reloading the export and comparing it with the trained policy")
+    p.add_argument("--check", type=int, default=4, metavar="N",
+                   help="held-out questions to compare on (default 4)")
+
     p = sub.add_parser("diagnose", help="measure the model and GPU before a long job (phase 0)")
     _add_config(p)
     p.add_argument("--out", help="JSON report (default: <output_dir>/diagnose_<name>.json)")
@@ -223,6 +234,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         cmd_ask(args)
     elif args.command == "evaluate":
         cmd_evaluate(args)
+    elif args.command == "export":
+        from .export import export_run
+        try:
+            export_run(args.run_dir, args.out, merged=args.merged, verify=not args.no_verify,
+                       n_check=args.check)
+        except (ValueError, RuntimeError) as e:      # a clear refusal, not a traceback
+            raise SystemExit(f"export failed: {e}") from None
     elif args.command == "diagnose":
         cmd_diagnose(args)
     elif args.command == "precision":
