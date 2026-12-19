@@ -24,6 +24,7 @@ Every number here comes from an executed run. Runs used **different evaluation s
 | 8 questions per update, three seeds | seeds 2 and 3 of the same, compared with one question per update; adopted in `base.yaml` | 60 updates | 200 | 160 | Tesla T4, 2026-12-17; below |
 | corrected objective | `configs/unbiased.yaml` (mean-centred advantages, every token weighted alike, k2 KL gradient), seeds 1–3, against the three 8-question `base.yaml` runs; not adopted | 60 updates | 200 | 160 | Tesla T4, 2026-12-17; below |
 | corrected objective, matched β | `unbiased.yaml` with β = 0.0123 (the published 0.04 at the same relative strength), seeds 1–3, against the same `base.yaml` runs; adopted in `base.yaml` | 60 updates | 200 | 160 | Tesla T4, 2026-12-18; below |
+| gated reward | `configs/gated.yaml` (correctness only inside the `Answer: <number>` contract), seeds 1–3, against the three `base.yaml` runs; inconclusive, not adopted | 60 updates | 200 | 160 | Tesla T4, 2026-12-18; below |
 
 ---
 
@@ -245,6 +246,22 @@ The same corrected runs with **only β changed** (code 7bf9b72). For a group wit
 - **Greedy accuracy** −1.0 point (p = 0.65), format 100% in all runs. The shorter wrong answers seen at β = 0.04 are no longer significant (−0.8 tokens, p = 0.62; right answers −1.6, p = 0.38).
 - **Same cost:** 26.6–27.5 s per update.
 - **What it buys:** an objective without the three biases, whose β has the textbook meaning (reward units per nat of an answer's KL), at the published objective's accuracy. These three runs are the reference for the next comparisons.
+
+### The gated reward (`notebooks/reward_t4.ipynb`, Tesla T4, 2026-12-18)
+
+`configs/gated.yaml` (code 868adae): `base.yaml` with `correct_gated` instead of `correct_graded`, so correctness earns nothing unless the strict parser reads an `Answer: <number>` (inside the contract the two rewards are identical, `tests/test_rewards.py`). Seeds 1–3, 60 updates of 8 questions, the corrected objective at β 0.0123. The reference is the three `base.yaml` runs of the previous section, reused after the settings check and `same_training.py` (identical against 7bf9b72). The decision rule, fixed in the notebook before the run: adopt if the lower end of the 95% Welch interval for (gated − graded) sampled strict accuracy is above −2 points.
+
+| seed | sampled strict, graded (`base.yaml`) | sampled strict, **gated** | greedy strict, graded / **gated** | loophole rate (samples), graded / **gated** |
+|---|---|---|---|---|
+| 1 | 53.4% | **55.1%** | 61.0% / **59.5%** | 25 / **2** of 1600 |
+| 2 | 53.9% | **54.3%** | 65.5% / **62.0%** | 15 / **1** |
+| 3 | 52.3% | **51.9%** | 61.5% / **64.0%** | 17 / **2** |
+| mean ± sd | 53.2 ± 0.8% | **53.8 ± 1.7%** | 62.7 ± 2.5% / **61.8 ± 2.3%** | 1.2% / **0.1%** |
+
+- **Inconclusive, so not adopted.** +0.6 points (95% CI −3.0 to +4.1, Welch t = 0.52, df 2.9, p = 0.64; checked independently with SciPy): the point estimate favours the gated reward, but the interval reaches below the −2-point margin, so `base.yaml` keeps `correct_graded`. Answer by answer against the same seed: +1.8, +0.4, −0.4 points (|z| ≤ 1.3); across the 200 questions, +0.6 (se 0.8). The gated runs varied twice as much across seeds (sd 1.7 against 0.8; F-test p = 0.37): three seeds a side at that spread give an interval of about ±3 points even with no true difference, and about 5 seeds a side would be needed to resolve a 2-point margin.
+- **The loophole closes, and barely mattered.** Answers whose number is right but whose `Answer:` line is missing or unreadable fell from 1.2% of samples to 0.1% (p = 0.03); greedy answers never used it, and format compliance was 100% in all six runs. Once the format is learned (the base model already uses it 97% of the time), paying for untagged answers costs nothing measurable here. Run 6's collapse (61.7% → 20%) happened under different settings (one question per update, LoRA dropout, a 4-bit model, the published objective); this test does not say which of them mattered.
+- **Greedy** −0.8 points (p = 0.69); KL 0.062 against 0.060 per token; lengths unchanged; 25.6–28.1 s per update.
+- **Coarse rounding is not a problem (TECH_DEBT A4).** Of the base model's 81 strict-parsed wrong greedy answers, none is the label rounded to one decimal and 4 are a whole number (3 growth rates, 1 comparison); after training, 0–1 of 200 per run, and none for projections. The 0.5% tolerance costs nothing through rounding, so the dataset needs no change.
 
 ### Question-level A/B (15 questions)
 
