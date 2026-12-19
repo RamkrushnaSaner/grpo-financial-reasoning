@@ -55,6 +55,7 @@ def test_real_mode_reports_minutes_and_the_repeat(tmp_path, capsys):
     assert "model.loader=tiny" not in result["settings"][:2]     # not forced by the tool
     assert result["real"] and result["identical"] and result["max_adapter_diff"] == 0.0
     assert set(result["minutes"]) == {"reference", "current", "reference_again"}
+    assert set(result["devices"].values()) == {"cpu"}
     assert all(result["repeat_checks"].values()) and result["repeat_max_adapter_diff"] == 0.0
     text = capsys.readouterr().out
     assert "trained twice: identical" in text and "training minutes" in text

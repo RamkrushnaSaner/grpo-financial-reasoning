@@ -80,6 +80,12 @@ def minutes(d: Path) -> float:
     return json.loads((d / "train.json").read_text())["minutes"]
 
 
+def device(d: Path):
+    manifest = d / "manifest.json"
+    return (json.loads(manifest.read_text()).get("hardware", {}).get("device")
+            if manifest.exists() else None)
+
+
 def compare(a: Path, b: Path) -> dict:
     import torch
     out = {}
@@ -153,6 +159,7 @@ def main(argv=None) -> int:
         result["identical"] = all(result["checks"].values())
         result["max_adapter_diff"] = max_adapter_diff(dirs["reference"], dirs["current"])
         result["minutes"] = {name: round(minutes(d), 3) for name, d in dirs.items()}
+        result["devices"] = {name: device(d) for name, d in dirs.items()}
         if args.repeat:
             result["repeat_checks"] = compare(dirs["reference"], dirs["reference_again"])
             result["repeat_max_adapter_diff"] = max_adapter_diff(dirs["reference"],
