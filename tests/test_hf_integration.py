@@ -306,3 +306,84 @@ def test_precision_study_measures_and_resumes(tiny_qwen, tmp_path, monkeypatch):
     assert r["recommended"]["precision"] in ("float32", "bfloat16")
     assert "reference" not in r and not partial.exists()
     assert "Recommended:" in pr.format_precision_report(r)
+
+
+def _trained_run(tiny_qwen, tmp_path):
+    """A finished hf_lora run on the tiny Qwen2, trained with a high learning rate so
+    the adapter is clearly non-zero."""
+    from grpo.experiment import run_dir_for
+    name, _, _ = tiny_qwen
+    cfg = _cfg(tmp_path, name).with_overrides({"training.lr": 0.05, "evaluation.probes": False,
+                                                "evaluation.n": 2, "evaluation.k": 0})
+    run_pipeline(cfg)
+    return run_dir_for(cfg), cfg
+
+
+def test_export_writes_a_standard_peft_adapter_that_reproduces_the_policy(tiny_qwen, tmp_path):
+    import torch
+    from peft import PeftModel
+    from transformers import AutoModelForCausalLM
+
+    from grpo.export import export_run
+    from grpo.training import load_trained
+    run_dir, cfg = _trained_run(tiny_qwen, tmp_path)
+    rec = export_run(run_dir, tmp_path / "out", merged=True, n_check=2, log=lambda *a: None)
+    adapter = tmp_path / "out" / "adapter"
+    expected = {"adapter_config.json", "adapter_model.safetensors", "tokenizer.json"}
+    assert expected <= set(rec["files"])
+    conf = json.loads((adapter / "adapter_config.json").read_text())
+    assert conf["base_model_name_or_path"] == cfg.model.name and conf["r"] == cfg.model.lora_r
+    assert rec["adapter_check"]["max_abs_logit_diff"] <= 1e-5
+    assert rec["adapter_check"]["same_greedy"] == 2 and rec["merged_check"]["same_greedy"] == 2
+    # reloaded independently, the way a user would, it matches the project's own loading
+    policy = load_policy(cfg.model)
+    load_trained(policy, run_dir)
+    policy.model.eval()
+    base = AutoModelForCausalLM.from_pretrained(cfg.model.name).eval()
+    model = PeftModel.from_pretrained(AutoModelForCausalLM.from_pretrained(cfg.model.name),
+                                      str(adapter)).eval()
+    merged = AutoModelForCausalLM.from_pretrained(str(tmp_path / "out" / "merged")).eval()
+    ids = torch.tensor([[3, 4, 5, 6, 7]])
+    with torch.no_grad():
+        ours = policy.model(ids).logits
+        assert torch.allclose(ours, model(ids).logits, atol=1e-6)
+        assert torch.allclose(ours, merged(ids).logits, atol=1e-4)
+        assert (ours - base(ids).logits).abs().max() > 1e-4      # and the adapter matters
+    assert json.loads((tmp_path / "out" / "export.json").read_text())["adapter_sha256"]
+
+
+def test_export_refuses_what_it_cannot_export(tiny_qwen, tmp_path):
+    from grpo.export import export_run
+    with pytest.raises(ValueError, match="no finished run"):
+        export_run(tmp_path, log=lambda *a: None)
+    run_dir, cfg = _trained_run(tiny_qwen, tmp_path)
+    train = json.loads((run_dir / "train.json").read_text())
+    train["config"]["model"]["load_in_4bit"] = True
+    (run_dir / "train.json").write_text(json.dumps(train))
+    with pytest.raises(ValueError, match="4-bit"):
+        export_run(run_dir, merged=True, log=lambda *a: None)
+
+
+def test_export_check_catches_an_export_that_does_not_reproduce_the_policy(tiny_qwen, tmp_path,
+                                                                            monkeypatch):
+    """Reloaded onto a base model that is not the one trained on (here: the embeddings
+    shifted), the export no longer reproduces the policy, and the check says so."""
+    import torch
+
+    import grpo.model as model_mod
+    from grpo.export import export_run
+    run_dir, _ = _trained_run(tiny_qwen, tmp_path)
+    real, loads = model_mod.load_base_model, []
+
+    def wrong_base(model_cfg):          # the first load builds the policy; later ones reload
+        m = real(model_cfg)
+        loads.append(m)
+        if len(loads) > 1:
+            with torch.no_grad():
+                next(m.parameters()).add_(0.5)
+        return m
+
+    monkeypatch.setattr(model_mod, "load_base_model", wrong_base)
+    with pytest.raises(RuntimeError, match="does not reproduce"):
+        export_run(run_dir, tmp_path / "out", n_check=1, log=lambda *a: None)
+    assert len(loads) == 2

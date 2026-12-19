@@ -222,7 +222,7 @@ def test_summary_holm_adjusts_across_runs_and_groups_seeds(tmp_path):
 def test_parser_lists_the_documented_commands():
     sub = next(a for a in build_parser()._actions if a.dest == "command")
     assert set(sub.choices) == {"validate", "config", "run", "sweep", "summarize", "ask",
-                                "evaluate", "diagnose", "precision"}
+                                "evaluate", "export", "diagnose", "precision"}
 
 
 def test_logger_switches_file_between_runs(tmp_path):
@@ -303,3 +303,8 @@ def test_dtypes_are_counted_by_size_not_by_tensor(tmp_path):
     w = weights_by_dtype(model)
     assert w["frozen"] == {"bfloat16": 256 * 256 + 256} and w["trainable"] == {"float32": 30}
     assert frozen_dtype(model) == "bfloat16"
+
+
+def test_export_reports_a_refusal_without_a_traceback(tmp_path):
+    with pytest.raises(SystemExit, match="export failed: no finished run"):
+        main(["export", str(tmp_path)])
