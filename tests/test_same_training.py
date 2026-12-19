@@ -1,5 +1,6 @@
 """tools/same_training.py: the check that decides whether results trained with an
 earlier commit can serve as the reference for a new comparison."""
+import json
 import shutil
 import subprocess
 import sys
@@ -39,7 +40,24 @@ def test_a_change_to_the_update_is_detected(tmp_path):
                                    "return 2 * (torch.exp(delta) - delta - 1.0)"))
     out = tmp_path / "r.json"
     assert same_training.main(["--ref-src", str(src), *FAST, "--json", str(out)]) == 1
-    assert '"adapter": false' in out.read_text()
+    result = json.loads(out.read_text())
+    assert result["checks"]["adapter"] is False and result["max_adapter_diff"] > 0
+
+
+def test_real_mode_reports_minutes_and_the_repeat(tmp_path, capsys):
+    """--real keeps the config's model (here the CPU stand-in, set explicitly) and
+    --repeat trains the earlier code twice; on the CPU both agree exactly."""
+    out = tmp_path / "r.json"
+    assert same_training.main(["--ref-src", str(_copy_src(tmp_path)), "--real", "--repeat",
+                               *FAST, "--set", "model.loader=tiny",
+                               "--set", "model.load_in_4bit=false", "--json", str(out)]) == 0
+    result = json.loads(out.read_text())
+    assert "model.loader=tiny" not in result["settings"][:2]     # not forced by the tool
+    assert result["real"] and result["identical"] and result["max_adapter_diff"] == 0.0
+    assert set(result["minutes"]) == {"reference", "current", "reference_again"}
+    assert all(result["repeat_checks"].values()) and result["repeat_max_adapter_diff"] == 0.0
+    text = capsys.readouterr().out
+    assert "trained twice: identical" in text and "training minutes" in text
 
 
 def test_settings_the_earlier_code_cannot_read_are_reported(tmp_path, capsys):
