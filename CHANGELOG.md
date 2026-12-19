@@ -286,6 +286,39 @@ settings.
   (TECH_DEBT A4) is not a problem: none of the wrong answers is the label rounded to
   one decimal, at most 4 of 200 a whole number; A4 is closed with no dataset change.
 
+**Production polish (roadmap step 5)**
+- One forward pass less per update: at μ = 1 with no dropout anywhere in the model
+  (`grpo.algorithm.step.one_pass`), the "old" log-probabilities are the update's own,
+  detached, instead of a separate pass (as TRL's GRPO does with one iteration), in
+  `grpo_step` and `grpo_batch_step`. ρ is then 1 by construction. On the CPU, training
+  is identical to `main` bit for bit (`tools/same_training.py` with one and eight
+  questions per update, and `run6.yaml`, which keeps the separate pass because of its
+  dropout). The answer-token entropy, telemetry only, is computed without a graph.
+- `grpo export RUN_DIR [--out DIR] [--merged] [--no-verify] [--check N]` (TECH_DEBT C4):
+  the trained adapter as a standard peft adapter (`adapter_config.json`,
+  `adapter_model.safetensors`, the tokenizer), optionally merged into a standalone
+  model, and `export.json`. It reloads what it wrote onto a fresh base model
+  (`grpo.model.load_base_model`, factored out of the `hf_lora` loader) and compares
+  next-token logits (adapter to 1e-5, merged model to 1e-3) and greedy answers, decoded
+  as the evaluation decodes, with the trained policy on held-out questions, and records
+  those answers. It refuses runs that are not finished Hugging Face runs and merging
+  into 4-bit weights.
+- `tools/check_export.py EXPORT_DIR`: loads an export with transformers + peft alone (no
+  code from this project) and checks that it reproduces the recorded answers.
+- `tools/same_training.py --real` keeps the config's own model and lets the runs use the
+  GPU, reporting each run's training minutes and device and the largest adapter
+  difference; `--repeat` trains the earlier code twice, to tell a difference from the
+  GPU's own run-to-run noise.
+- Not done, on purpose: log-probabilities via the chosen logit minus `logsumexp`. The
+  current `log_softmax` is already numerically stable; the change would only save
+  memory 0.5B does not need and would end the bit-for-bit match with earlier runs
+  (TECH_DEBT C3).
+- `notebooks/polish_t4.ipynb` (~45 min on a T4): reads |ρ − 1| from six earlier runs'
+  logs, trains 10 updates of `base.yaml` before and after the change (and the earlier
+  code twice) with `same_training.py --real --repeat`, and exports `matched_s1` and
+  reloads it with transformers + peft alone.
+- 10 tests and 6 mutations.
+
 **Full-precision model**
 - `base.yaml` loads the model in float32 without 4-bit quantisation
   (`load_in_4bit: false`, `dtype: float32`), pinned to

@@ -25,7 +25,8 @@ src/grpo/
     advantages.py      ADVANTAGES: group_std, group_mean
     losses.py          LOSSES: grpo (+ k3_kl, k2_kl_loss; normalisation answer/token/constant)
     rollout.py         prompt ids, group sampling (one question or B at once), stop handling, mask, per-token log-probs
-    step.py            grpo_step: one update for one question; grpo_batch_step: one update for B
+    step.py            grpo_step: one update for one question; grpo_batch_step: one update for B;
+                       one_pass: at mu = 1 without dropout, old log-probs come from the update's own pass
   model.py             Policy (adapter state machine), MODEL_LOADERS: hf_lora, tiny
   testing.py           the tiny CPU model and tokenizer behind the "tiny" loader
   training.py          the training loop, telemetry, fingerprinted checkpoint
@@ -41,6 +42,7 @@ src/grpo/
   diagnostics.py       phase 0: environment, model commit, sampling gap, step speed
   notebook.py          resumable notebook stages (state on Drive, logs, retries, validation)
   precision.py         weight precision study: speed, memory, NaN/inf, drift from float32
+  export.py            `grpo export`: a run as a standard peft adapter (and merged model), checked by reloading
   cli.py               the `grpo` command
 ```
 
@@ -183,7 +185,7 @@ component and runs it through the real code (`test_custom_component_plugs_in_by_
 | `run.log` | the log |
 | `metrics.jsonl` | one record per training step (loss, grad norm, KL, clip, rewards, truncation, entropy, all-wrong groups, non-finite updates, telemetry) |
 | `train.json` | history, summary, training fingerprint |
-| `adapter.pt` | trained LoRA tensors |
+| `adapter.pt` | trained LoRA tensors (`grpo export` turns them into a standard peft adapter, below) |
 | `checkpoint.pt`, `checkpoint.prev.pt` | while training only: adapter, optimizer moments, RNG states, history and counters after the last saved step (deleted when training finishes) |
 | `eval_after.partial.json` | while evaluating only: records and RNG state so far |
 | `eval_after.json` | held-out evaluation of the trained policy, with per-question records |
@@ -191,6 +193,16 @@ component and runs it through the real code (`test_custom_component_plugs_in_by_
 | `probes.json` | base vs trained probe answers |
 | `report.md`, `curves.png`, `before_after.png` | summaries |
 | `curve.png` | the progress chart, when `evaluation.curve_every` > 0: held-out sampled and greedy strict accuracy after each block of steps (also in `train.json` as `curve` and in `report.md`) |
+
+`grpo export RUN_DIR [--out DIR] [--merged]` adds `<run>/export/` (or `DIR`):
+`adapter/` (`adapter_config.json`, `adapter_model.safetensors`, the tokenizer), with
+`--merged` also `merged/` (a standalone model), and `export.json` (the run, base model
+and revision, the training fingerprint, the hash of `adapter.pt`, and the checks). The
+export reloads what it wrote onto a fresh base model and compares next-token logits and
+greedy answers with the trained policy on held-out questions (adapter: to 1e-5; merged
+model: to 1e-3, the merge changes the rounding), and records those answers, so that
+`tools/check_export.py` can reproduce them with transformers + peft alone. It refuses
+runs that are not finished Hugging Face runs, and merging into 4-bit weights.
 
 Base-model evaluations go to `<output_dir>/_baselines/<fingerprint>.json` and
 are shared by every run whose model (name, revision, 4-bit, precision), task

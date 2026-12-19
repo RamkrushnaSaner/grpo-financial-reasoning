@@ -2,7 +2,7 @@
 
 **A small, verified, modular implementation of Group Relative Policy Optimization (the RL algorithm behind DeepSeekMath and DeepSeek-R1), applied to verifiable financial reasoning on Qwen2.5-0.5B-Instruct.**
 
-![python](https://img.shields.io/badge/python-3.10%2B-blue) ![pytorch](https://img.shields.io/badge/pytorch-2.1%2B-ee4c2c) ![license](https://img.shields.io/badge/license-MIT-green) ![tests](https://img.shields.io/badge/tests-358-brightgreen)
+![python](https://img.shields.io/badge/python-3.10%2B-blue) ![pytorch](https://img.shields.io/badge/pytorch-2.1%2B-ee4c2c) ![license](https://img.shields.io/badge/license-MIT-green) ![tests](https://img.shields.io/badge/tests-368-brightgreen)
 
 No TRL and no wrappers: rollouts, rewards, group-relative advantages, the clipped surrogate, the KL penalty to a reference policy and the update are written out and tested. Tasks, reward components, advantage estimators, losses and model loaders are registered by name and chosen in a YAML file, so a new experiment changes one block of config and at most one function. It trains on a free Colab T4 in about 16 minutes.
 
@@ -110,12 +110,14 @@ src/grpo/
   diagnostics.py    phase 0 measurements on the real model and GPU (`grpo diagnose`)
   notebook.py       resumable notebook stages: progress on Drive, rerun skips finished work
   precision.py      4-bit vs bfloat16 vs float16 vs float32 on this GPU (`grpo precision`)
+  export.py         a trained run as a standard peft adapter or merged model (`grpo export`)
   cli.py            the `grpo` command
 tests/              CPU test suite (+ an optional Hugging Face integration test)
 docs/               ARCHITECTURE, METHOD, RESULTS, LESSONS, TECH_DEBT, LEARNING_NOTES
-notebooks/          quickstart_colab.ipynb; phase0_t4_diagnostics.ipynb; precision_t4.ipynb; noise_floor_t4.ipynb; batched_eval_t4.ipynb; sampled_eval_t4.ipynb; learning_curve_t4.ipynb; batched_training_t4.ipynb; batched_seeds_t4.ipynb; objective_t4.ipynb; objective_matched_t4.ipynb; reward_t4.ipynb; archive/ (Run 6)
+notebooks/          quickstart_colab.ipynb; phase0_t4_diagnostics.ipynb; precision_t4.ipynb; noise_floor_t4.ipynb; batched_eval_t4.ipynb; sampled_eval_t4.ipynb; learning_curve_t4.ipynb; batched_training_t4.ipynb; batched_seeds_t4.ipynb; objective_t4.ipynb; objective_matched_t4.ipynb; reward_t4.ipynb; polish_t4.ipynb; archive/ (Run 6)
 tools/              mutation_test.py (reintroduce historical bugs); same_training.py (does a code change
-                    leave training unchanged?); tolerance_study.py
+                    leave training unchanged?); check_export.py (reload an export with transformers
+                    + peft alone); tolerance_study.py
 ```
 
 ### What each module does
@@ -172,9 +174,24 @@ grpo summarize RUN_DIR RUN_DIR ...              # summary table of finished runs
 grpo evaluate CONFIG [--run-dir DIR] [--out FILE]  # evaluate the base model or a saved adapter
 grpo diagnose CONFIG [--out FILE]               # model commit, sampling gap, step speed
 grpo precision CONFIG [--out FILE]              # which weight precision to use on this GPU
+grpo export RUN_DIR [--out DIR] [--merged]      # the trained adapter in the standard peft format
 ```
 
 Each run writes `<output_dir>/<name>/` (the name defaults to the config file's stem): the resolved `config.yaml`, a `manifest.json` (settings fingerprints, library versions, git commit, command, hardware, the model commit and parameter dtypes actually loaded, time per stage, peak GPU memory), `run.log`, `metrics.jsonl` (one record per step: loss, gradient norm, KL, clip fraction, reward statistics, truncation, entropy, all-wrong groups, telemetry), `train.json`, `adapter.pt`, `eval_after.json` (with per-question records), `comparison.json`, `probes.json`, `report.md` and plots. Base-model evaluations are cached in `<output_dir>/_baselines/` and shared across runs with the same model (name, revision, 4-bit, precision), task and evaluation settings. `evaluation.batch_size` answers that many held-out questions per `generate` call (left-padded); 1 is the original one-at-a-time evaluation. On a T4, batches of 64 gave all 200 answers identical and cut the base-model evaluation from 13.6 to 5.7 minutes (`base.yaml` uses 64, `run6.yaml` 1). `grpo evaluate` re-scores the base model or a saved adapter under any evaluation settings, without retraining. With `evaluation.curve_every: N`, training also takes a held-out mini-test every N steps (the first `curve_n` questions, `curve_k` samples each) and before step 1: the progress chart, in `train.json`, `report.md` and `curve.png`; its random numbers are set aside, so training is identical with or without it.
+
+**Using a trained model elsewhere.** `adapter.pt` is the project's own format. `grpo export RUN_DIR` writes the same weights as a standard peft adapter in `RUN_DIR/export/adapter` (with `--merged`, also a standalone model in `export/merged`), then reloads what it wrote onto a fresh base model and checks that it gives the trained policy's next-token logits and greedy answers on held-out questions. Loading it needs nothing from this project:
+
+```python
+from transformers import AutoModelForCausalLM, AutoTokenizer
+from peft import PeftModel
+base = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B-Instruct",
+                                            revision="7ae557604adf67be50417f59c2c2f167def9a775")
+model = PeftModel.from_pretrained(base, "RUN_DIR/export/adapter")   # or, merged:
+model = AutoModelForCausalLM.from_pretrained("RUN_DIR/export/merged")
+tokenizer = AutoTokenizer.from_pretrained("RUN_DIR/export/adapter")
+```
+
+`python tools/check_export.py RUN_DIR/export` does exactly that and must reproduce the answers recorded in `export.json`.
 
 Every stage is cached under a fingerprint of the settings that can change its output: re-running a config resumes, and changing a setting reruns exactly the stages it affects. Inside a stage, training saves a checkpoint every `training.checkpoint_every` steps and evaluation saves its progress every `evaluation.save_every` questions, so a run killed by a Colab disconnect resumes where it stopped (on CPU the result is bit-for-bit that of an uninterrupted run). Sampled generation on a GPU is not bitwise deterministic, so repeated runs are comparable rather than identical; greedy evaluation is deterministic.
 
@@ -225,6 +242,7 @@ The same pattern covers tasks (`grpo.data.TASKS`), reward components (`grpo.rewa
 | gated component re-enables the parser fallback | `test_gated_component_closes_the_format_loophole` |
 | probe leaves the model at base after an error | `test_ask_both_restores_adapter_when_generation_raises` |
 | ρ ≠ 1 at μ = 1 | `test_step_updates_only_lora_and_ratio_is_exactly_one` |
+| the update reuses its own pass for the old log-probs even with dropout | `test_the_rollout_pass_is_kept_when_it_differs` |
 | partial-credit telemetry measured at the training λ | `test_partial_credit_telemetry_ignores_the_training_lambda` |
 | growth labels from the exact rate (dataset v2) | `test_version2_asks_the_same_questions_with_consistent_labels` |
 | before/after compared unpaired | `test_compare_uses_paired_tests_and_flags_format_collapse` |
@@ -260,14 +278,16 @@ The same pattern covers tasks (`grpo.data.TASKS`), reward components (`grpo.rewa
 | `model.dtype` ignored by the loader | `test_model_dtype_reaches_the_frozen_weights` |
 | the model commit read from the config only (null in transformers 5) | `test_model_commit_is_read_from_the_hugging_face_cache` |
 | dtypes counted by tensor, not by size | `test_dtypes_are_counted_by_size_not_by_tensor` |
+| the export checks the trained model against itself | `test_export_check_catches_an_export_that_does_not_reproduce_the_policy` |
+| the export writes an untrained adapter | `test_export_writes_a_standard_peft_adapter_that_reproduces_the_policy` |
 
-83 of 83 mutations make the suite fail (`make mutation` reruns the check; `test_every_mutation_still_applies` fails fast if a refactor retires one). The golden test (`test_update_matches_the_original_implementation`) additionally catches every mutation of the update itself, on both AVX-512 and generic CPU kernels.
+89 of 89 mutations make the suite fail (`make mutation` reruns the check; `test_every_mutation_still_applies` fails fast if a refactor retires one). The golden test (`test_update_matches_the_original_implementation`) additionally catches every mutation of the update itself, on both AVX-512 and generic CPU kernels.
 
 ---
 
 ## Known gaps
 
-Phase 0 has run on a T4 and reproduced Run 6 exactly, the precision check chose float32, and the noise floor is an sd of 2.8 pp of strict accuracy between seeds (docs/RESULTS.md). On greedy accuracy, three seeds per config detect only differences of about 8.5 pp, while 60 steps move it by about 3 pp. Two measurement steps fixed that: batched evaluation (13.6 → 5.7 minutes, identical answers) and the sampled strict accuracy (8 samples per question; training effect +23 pp with an sd of 2.0 pp across seeds, so three seeds detect about 6 pp). The progress chart (a held-out mini-test every N training steps, `evaluation.curve_every`) showed on a T4 that the gain comes in the first 60 steps (+30 points of sampled strict accuracy on its 64 questions, 69% of it by step 30) and that steps 60–120 add little (−2 points on the chart, at most +4 on the full evaluation), so `base.yaml` keeps 60 steps. The plateau is near what the model does consistently (sampled accuracy about 10 points below greedy), so further gains need better learning per step rather than more steps. Batched GRPO updates (`training.questions_per_step`: the mean gradient of B questions per update, roadmap step 2) are in `base.yaml` with B = 8: on a T4 they reached 53.5% ± 0.6 sampled strict accuracy after 60 updates against 46.4% ± 2.0 for one question per update (three seeds each, Welch p = 0.018, the rule fixed before the run), at about 28 s per update against 8. The spread across seeds was also smaller (0.6 against 2.0 points), which if it holds lets three seeds detect about 2 pp; it is not yet established. Roadmap step 3, the objective's three known biases (dividing by the group's spread, averaging within each answer, and a KL term whose gradient is the forward KL's), has switches for each, tested on CPU (`configs/unbiased.yaml`). On a T4 the three together at β = 0.04 were 5.1 pp worse than the published objective (48.4% ± 1.1 against 53.5% ± 0.6, p = 0.005, three seeds each; 41% less KL). With only β changed, to 0.0123, the value that keeps the KL pull's relative strength (`matched_beta`), they matched it (53.2% ± 0.8; 95% CI −2.0 to +1.3 pp, inside the rule's −2-point margin by 0.03) and were 4.8 pp better than at β = 0.04: the coefficient, not the corrections, had cost the accuracy. `base.yaml` now uses the corrected objective and `published.yaml` keeps GRPO as published. Roadmap step 4, the reward contract: `gated.yaml`, which pays correctness only inside the `Answer: <number>` contract, was inconclusive against `base.yaml` on a T4 (53.8% ± 1.7 against 53.2% ± 0.8; 95% CI −3.0 to +4.1 pp), so `base.yaml` keeps `correct_graded`; the loophole it closes was used by 1.2% of samples, with format compliance at 100%. Coarse rounding (TECH_DEBT A4) is not a problem: 0 one-decimal and at most 4 whole-number cases in 200. Next: production polish (roadmap step 5). Full list: [`docs/TECH_DEBT.md`](docs/TECH_DEBT.md). Lessons and falsified claims: [`docs/LESSONS.md`](docs/LESSONS.md).
+Phase 0 has run on a T4 and reproduced Run 6 exactly, the precision check chose float32, and the noise floor is an sd of 2.8 pp of strict accuracy between seeds (docs/RESULTS.md). On greedy accuracy, three seeds per config detect only differences of about 8.5 pp, while 60 steps move it by about 3 pp. Two measurement steps fixed that: batched evaluation (13.6 → 5.7 minutes, identical answers) and the sampled strict accuracy (8 samples per question; training effect +23 pp with an sd of 2.0 pp across seeds, so three seeds detect about 6 pp). The progress chart (a held-out mini-test every N training steps, `evaluation.curve_every`) showed on a T4 that the gain comes in the first 60 steps (+30 points of sampled strict accuracy on its 64 questions, 69% of it by step 30) and that steps 60–120 add little (−2 points on the chart, at most +4 on the full evaluation), so `base.yaml` keeps 60 steps. The plateau is near what the model does consistently (sampled accuracy about 10 points below greedy), so further gains need better learning per step rather than more steps. Batched GRPO updates (`training.questions_per_step`: the mean gradient of B questions per update, roadmap step 2) are in `base.yaml` with B = 8: on a T4 they reached 53.5% ± 0.6 sampled strict accuracy after 60 updates against 46.4% ± 2.0 for one question per update (three seeds each, Welch p = 0.018, the rule fixed before the run), at about 28 s per update against 8. The spread across seeds was also smaller (0.6 against 2.0 points), which if it holds lets three seeds detect about 2 pp; it is not yet established. Roadmap step 3, the objective's three known biases (dividing by the group's spread, averaging within each answer, and a KL term whose gradient is the forward KL's), has switches for each, tested on CPU (`configs/unbiased.yaml`). On a T4 the three together at β = 0.04 were 5.1 pp worse than the published objective (48.4% ± 1.1 against 53.5% ± 0.6, p = 0.005, three seeds each; 41% less KL). With only β changed, to 0.0123, the value that keeps the KL pull's relative strength (`matched_beta`), they matched it (53.2% ± 0.8; 95% CI −2.0 to +1.3 pp, inside the rule's −2-point margin by 0.03) and were 4.8 pp better than at β = 0.04: the coefficient, not the corrections, had cost the accuracy. `base.yaml` now uses the corrected objective and `published.yaml` keeps GRPO as published. Roadmap step 4, the reward contract: `gated.yaml`, which pays correctness only inside the `Answer: <number>` contract, was inconclusive against `base.yaml` on a T4 (53.8% ± 1.7 against 53.2% ± 0.8; 95% CI −3.0 to +4.1 pp), so `base.yaml` keeps `correct_graded`; the loophole it closes was used by 1.2% of samples, with format compliance at 100%. Coarse rounding (TECH_DEBT A4) is not a problem: 0 one-decimal and at most 4 whole-number cases in 200. Roadmap step 5, production polish: at μ = 1 without dropout the update reuses its own forward pass for the old log-probabilities (identical training on the CPU, bit for bit), and `grpo export` writes a trained run as a standard peft adapter or merged model, checked by reloading it; `notebooks/polish_t4.ipynb` checks both on a T4. Full list: [`docs/TECH_DEBT.md`](docs/TECH_DEBT.md). Lessons and falsified claims: [`docs/LESSONS.md`](docs/LESSONS.md).
 
 ---
 
