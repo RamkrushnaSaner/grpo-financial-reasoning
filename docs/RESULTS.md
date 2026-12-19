@@ -281,6 +281,37 @@ Code b9e4c59 (pull request #23) against the code before it (ea8b9b4); torch 2.14
 - **15% less time per update**: 32.3 s → 27.3 s (the earlier code's two runs agree to 0.5 s), about 5 minutes less per 60-update run. One 10-update run per side.
 - **The export works without this project.** The adapter reproduces the trained model exactly. Merging rounds the logits by up to 2.4e-4 (tolerance 1e-3) without changing an answer. The adapter with its tokenizer is 44.5 MB, on Drive in `grpo_results/polish/export/adapter`.
 
+### Why answers are wrong (`notebooks/errors_cpu.ipynb`, 2026-12-19)
+
+The saved greedy answers of the three `base.yaml` runs (`objective_matched/matched_s1–s3`, 200 held-out questions each) and of the base model, sorted by `grpo errors`. The notebook ran the first classifier (0dcbfdf). Reading its 311 wrong answers showed it misread 74 of them: calculations 0.5–1% off called "near misses", "≈" not read as "=", and a slip whose result happened to equal a wrong formula's value called a formula. The classifier was corrected (8ba19cf) and the same 311 answers sorted again; the table is that second pass.
+
+| | trained, three runs | base model |
+|---|---|---|
+| greedy answers right | 376 of 600 (62.7%) | 113 of 200 (56.5%) |
+| wrong | 224 | 87 |
+| an arithmetic slip (a written calculation off by more than 0.5%) | 222 | 81 |
+| near miss (two multiplications 0.41% and 0.50% off, just under the slip threshold) | 2 | 0 |
+| no `Answer:` line | 0 | 6 |
+| a wrong formula, sign or scale | 0 | 0 |
+| **its own first calculation, evaluated exactly, is right** | **224 of 224** | **87 of 87** |
+
+Trained wrong answers by type: comparison 25 (of 156), growth 57 (of 147), margin 67 (of 141), projection 75 (of 156).
+
+- **Every wrong answer sets up the right calculation on the right numbers, then computes it wrong.** In all 311, the first calculation the answer writes uses only the question's own numbers (and 1 and 100), and evaluated exactly it gives the right answer. In greedy decoding the model never chose a wrong formula, misread a number, or got the sign or scale wrong. What fails is the arithmetic:
+  - dividing, for growth and margin: median 2.2% and 2.9% off ("0.7 / 2.6 = 0.2723", true 0.2692);
+  - multiplying by 1.xx, for projection: median 1.2% off ("4.8 × 1.06 = 5.008", true 5.088);
+  - adding three one-decimal numbers, for comparison: 24 of the 25 wrong sums are off by exactly 1.0, a lost or extra carry ("4.3 + 1.9 + 1.9 = 7.1").
+- **A calculator applied to the model's own setup would give 100% greedy accuracy (trained) and 97% (base model; its 6 answers without an `Answer:` line would still fail).** The trained runs score 62.7%, so the whole gap is arithmetic.
+- **Training fixed the format, not the arithmetic.**
+  - The base model's 6 missing `Answer:` lines are gone.
+  - Each run fixed 18–27 of the base model's 87 wrong questions and broke 8–12 of its 113 right ones: a net gain of 9 to 18 questions out of 200.
+  - Questions wrong both before and after training mostly keep the same mistake: in about half (34–39 per run), the run writes the base model's exact wrong number.
+  - 59 questions are wrong in all three runs, 26 of them with the same wrong number in all three.
+- **Little for GRPO to learn from on these questions.** GRPO only reinforces right answers it samples. For 39% of the wrong greedy answers, none of the question's 8 samples was right; for another 22%, only one was. This fits a plateau near 53% sampled (63% greedy): questions whose arithmetic the model rarely gets right give almost no learning signal. These are held-out questions, so this is consistent with that explanation; it does not prove it.
+- **Limits.** These are greedy answers only, because the evaluation keeps no sampled texts. There is one task with four formulas. The setup check takes the first calculation an answer writes.
+
+`wrong_answers_classified.csv` (sent with this analysis; not in the repository) lists all 311 answers with their question, label, cause, setup and samples right.
+
 ### Question-level A/B (15 questions)
 
 | group | expectation | correct | format |
