@@ -199,3 +199,63 @@ def test_questions_per_step_is_validated_and_keys_training_only_when_used():
     assert training_fingerprint(one) == fingerprint_of(cfg, TRAINING_SECTIONS)   # as before
     assert training_fingerprint(cfg.with_overrides({"training.questions_per_step": 4})) != \
         training_fingerprint(one)
+
+
+# ---------------------------------------------------------------- one pass at mu = 1
+_PER_TOKEN_LOGPS = step_mod.per_token_logps
+
+
+def _run(policy, prompts, samples, cfg, single, monkeypatch):
+    """One update with the single pass forced on or off; returns the result, the
+    adapter change and how many log-prob passes it made."""
+    calls = []
+    real = _PER_TOKEN_LOGPS                      # the original, not an earlier wrapper
+
+    def counting(*args, **kwargs):
+        calls.append(kwargs.get("use_adapter", True))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(step_mod, "per_token_logps", counting)
+    monkeypatch.setattr(step_mod, "one_pass", lambda p, c: single)
+    before = policy.snapshot()
+    opt = torch.optim.SGD(policy.trainable_parameters(), lr=0.5)
+    torch.manual_seed(3)
+    if len(prompts) == 1:
+        res = grpo_step(policy, prompts[0], samples[0], _reward(), opt, cfg)
+    else:
+        res = grpo_batch_step(policy, prompts, samples, _reward(), opt, cfg)
+    return res, _delta(policy, before), calls
+
+
+@pytest.mark.parametrize("questions", [1, 3])
+def test_the_single_pass_at_mu_1_changes_nothing_but_the_work(questions, monkeypatch):
+    """At mu = 1 without dropout the rollout policy is the updated one: skipping its
+    own log-prob pass gives the same update, the same entropy and the same telemetry
+    bit for bit, with one pass fewer per question (reference + update, not three)."""
+    cfg = _cfg()
+    results = {}
+    for single in (False, True):
+        policy = make_trained(tiny_policy())
+        prompts = _prompts(policy)[:questions]
+        results[single] = _run(policy, prompts, SAMPLES[:questions], cfg, single, monkeypatch)
+    (r3, d3, c3), (r2, d2, c2) = results[False], results[True]
+    assert all(torch.equal(d3[k], d2[k]) for k in d3)
+    groups3 = r3.groups if questions > 1 else [r3]
+    groups2 = r2.groups if questions > 1 else [r2]
+    assert [g.entropy for g in groups3] == [g.entropy for g in groups2]
+    assert (r3.loss, r3.kl, r3.ratio_dev) == (r2.loss, r2.kl, r2.ratio_dev) and r2.ratio_dev == 0.0
+    informative = r3.informative if questions > 1 else 1
+    assert len(c3) == 3 * informative and len(c2) == 2 * informative
+
+
+def test_the_rollout_pass_is_kept_when_it_differs():
+    """Dropout anywhere in the model, or more than one inner epoch, keeps it."""
+    cfg = _cfg()
+    assert step_mod.one_pass(tiny_policy(), cfg)
+    assert not step_mod.one_pass(tiny_policy(lora_dropout=0.1), cfg)
+    assert not step_mod.one_pass(tiny_policy(), _cfg(mu=2))
+    policy = tiny_policy()
+    policy.model.config = SimpleNamespace(attention_dropout=0.1)
+    assert not step_mod.one_pass(policy, cfg)
+    policy.model.config = SimpleNamespace(attention_dropout=0.0)
+    assert step_mod.one_pass(policy, cfg)
