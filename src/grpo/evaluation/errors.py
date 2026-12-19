@@ -5,19 +5,26 @@ question of the financial task is one known formula on the numbers it shows, so 
 wrong answer can be tested against the mistakes that formula invites:
 
 ``no answer``           the strict parser reads no ``Answer: <number>``
+``arithmetic slip``     the reasoning writes a calculation (``=`` or ``≈``) whose
+                        result is off by more than the answer tolerance, 0.5%
+                        ("0.4 / 1.6 = 0.30"): a wrong step the text itself shows
 ``formula: <name>``     the answer is what a named wrong formula gives on the
                         question's numbers ("divides by the new revenue", "the
                         increase only", ...), or the worked example's 25
 ``sign``, ``scale``     the right number with the wrong sign, or times 10, 100, 1000
-``arithmetic slip``     the reasoning writes a calculation whose result is wrong
-                        ("0.4 / 1.6 = 0.30"), so the setup may be right
 ``near miss``           within 2% of the label (an early rounding, say), no slip found
 ``other``               none of these
 
-The checks run in that order and the first that applies is the cause, so an answer
-from a wrong formula that also miscomputes is counted under the formula only when
-its result still matches that formula. Formula matches allow 1% (twice the answer
+The checks run in that order and the first that applies is the cause. A slip comes
+before a formula because it is what the text shows: an answer that only happens to
+equal a wrong formula's value (-1 for a growth from $8.2B to $7.2B, reached by
+"7.2 - 8.2 = -0.08") is a slip. Formula matches allow 1% (twice the answer
 tolerance), so a wrong formula computed with a rounded intermediate still counts.
+
+Each wrong answer also gets its **setup**: the first calculation it writes, from the
+question's numbers (``(0.58 / 1.5) * 100``), evaluated exactly. ``calculator_right``
+says whether that exact value is right by the task's own rule: what a calculator
+would have answered with the model's own setup.
 
 ``grpo errors RUN_DIR ...`` classifies the greedy answers of each run's
 ``eval_after.json`` and, when it is found, of the base model's evaluation in
@@ -35,7 +42,8 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 MATCH = 0.01          # a wrong formula's value counts within 1% (twice the 0.5% tolerance)
 NEAR = 0.02           # a "near miss" is within 2% of the label
-SLIP = 0.01           # a written calculation is wrong when its result is off by more than 1%
+SLIP = 0.005          # a written calculation is wrong when its result is off by more than the
+                      # answer tolerance (0.5%): enough to make the answer wrong
 EXAMPLE_ANSWER = 25.0  # the one-shot example's answer ("Answer: 25")
 
 # ------------------------------------------------------------------ the question's numbers
@@ -103,10 +111,12 @@ _OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
 _NORMALISE = [(re.compile(r"(?<=\d),(?=\d{3}\b)"), ""),              # 1,234 -> 1234
               (re.compile(r"\$|\bbillion\b|(?<=\d)\s*B\b"), ""),     # $1.2B -> 1.2
               (re.compile(r"[×✕∗·]|(?<=[\d)])\s*[xX]\s*(?=[\d(])"), "*"),
-              (re.compile(r"÷"), "/"), (re.compile(r"[−–]"), "-")]
+              (re.compile(r"÷"), "/"), (re.compile(r"[−–]"), "-"),
+              (re.compile(r"≈|≅|~="), "=")]                         # "is about" is "is"
 _EXPR = r"[\d.\s()+\-*/%]*\d[\d.\s()+\-*/%]*"
 _TAIL = re.compile(rf"({_EXPR})$")
 _HEAD = re.compile(rf"^({_EXPR})")
+_FULL = re.compile(rf"^\s*({_EXPR})\s*$")
 
 
 def _evaluate(expr: str) -> Optional[Tuple[float, bool]]:
@@ -137,15 +147,47 @@ def _evaluate(expr: str) -> Optional[Tuple[float, bool]]:
         return None
 
 
+def _normalise(line: str) -> str:
+    for a, b in _NORMALISE:
+        line = a.sub(b, line)
+    return line
+
+
+def setup(text: str) -> Optional[Tuple[str, float]]:
+    """The first calculation the text writes, as (expression, exact value): the first
+    part between ``=`` signs that is wholly an arithmetic expression with an operator
+    ("(0.58 / 1.5) * 100", "4.8 * (1 + 0.06)", "4.3 + 1.9 + 1.9"). None if there is none."""
+    for line in text.splitlines():
+        for part in _normalise(line).split("="):
+            m = _FULL.match(part)
+            if not m:
+                continue
+            value = _evaluate(m.group(1))
+            if value is not None and value[1]:
+                return m.group(1).strip(), value[0]
+    return None
+
+
+def calculator_right(sample: dict, text: str) -> Optional[bool]:
+    """Whether the text's setup, evaluated exactly, is right by the task's own rule (a
+    percentage may be written as a fraction: "(3.3 - 2.6) / 2.6"). None without a setup."""
+    from ..data.financial import verify_answer
+    found = setup(text)
+    if found is None:
+        return None
+    value = found[1]
+    factors = (1, 100) if sample.get("answer_type") == "percentage" else (1,)
+    return any(verify_answer(value * f, sample["answer"], sample.get("answer_type", "dollar"))
+               == 1.0 for f in factors)
+
+
 def arithmetic_slips(text: str) -> List[str]:
     """Calculations written as ``expression = result`` whose result is off by more than
     ``SLIP``. A result that differs by exactly a factor of 100 is a percent conversion
     ("0.25 = 25"), not a slip."""
     slips = []
     for line in text.splitlines():
-        for a, b in _NORMALISE:
-            line = a.sub(b, line)
-        parts = line.split("=")
+        parts = _normalise(line).split("=")
         for left, right in zip(parts, parts[1:], strict=False):
             lm, rm = _TAIL.search(left), _HEAD.search(right.strip())
             if not lm or not rm:
@@ -167,6 +209,9 @@ def classify(sample: dict, text: str, pred: Optional[float]) -> Tuple[str, str]:
     label = float(sample["answer"])
     if pred is None:
         return "no answer", "no Answer: <number> the strict parser can read"
+    slips = arithmetic_slips(text)
+    if slips:
+        return "arithmetic slip", slips[0]
     nums = question_numbers(sample)
     if nums:
         for name, f in WRONG_FORMULAS.get(sample["qtype"], {}).items():
@@ -180,9 +225,6 @@ def classify(sample: dict, text: str, pred: Optional[float]) -> Tuple[str, str]:
     for f in (10, 100, 1000, 0.1, 0.01, 0.001):
         if label and _close(pred, label * f, MATCH):
             return "scale", f"{pred:g} is {f:g} x {label:g}"
-    slips = arithmetic_slips(text)
-    if slips:
-        return "arithmetic slip", slips[0]
     if _close(pred, label, NEAR):
         return "near miss", f"{pred:g} for {label:g} ({(pred - label) / label:+.1%})"
     return "other", f"{pred:g} for {label:g}"
@@ -201,18 +243,22 @@ def wrong_answers(records: List[dict], task, run: str) -> Tuple[List[dict], Dict
     for r in records:
         sample = task[r["index"]]
         qtype = sample.get("qtype", "?")
-        t = by_type.setdefault(qtype, dict(n=0, wrong=0, causes=Counter()))
+        t = by_type.setdefault(qtype, dict(n=0, wrong=0, calculator_right=0, causes=Counter()))
         t["n"] += 1
         if r["correct_strict"]:
             continue
         pred = task.parse(r.get("text", ""), strict=True)
         cause, detail = classify(sample, r.get("text", ""), pred)
+        found, fixed = setup(r.get("text", "")), calculator_right(sample, r.get("text", ""))
         t["wrong"] += 1
         t["causes"][cause] += 1
+        t["calculator_right"] += bool(fixed)
         samples = r.get("samples_strict")
         items.append(dict(run=run, index=r["index"], qtype=qtype, context=sample.get("context"),
                           question=sample.get("question"), label=sample["answer"],
                           pred=pred, cause=cause, detail=detail, text=r.get("text", ""),
+                          setup=found[0] if found else None,
+                          setup_value=found[1] if found else None, calculator_right=fixed,
                           samples_right=sum(samples) if samples else None,
                           samples=len(samples) if samples else None))
     return items, {k: dict(v, causes=dict(v["causes"].most_common()))
@@ -223,9 +269,10 @@ def _pooled(per_run: Dict[str, dict]) -> dict:
     out = {}
     for by_type in per_run.values():
         for qtype, t in by_type.items():
-            o = out.setdefault(qtype, dict(n=0, wrong=0, causes=Counter()))
+            o = out.setdefault(qtype, dict(n=0, wrong=0, calculator_right=0, causes=Counter()))
             o["n"] += t["n"]
             o["wrong"] += t["wrong"]
+            o["calculator_right"] += t.get("calculator_right", 0)
             o["causes"].update(t["causes"])
     return {k: dict(v, causes=dict(v["causes"].most_common())) for k, v in sorted(out.items())}
 
@@ -270,13 +317,16 @@ def analyse(run_dirs, baseline: bool = True, log=print) -> dict:
 
 
 def format_table(by_type: Dict[str, dict]) -> str:
-    """Wrong answers by question type and cause group, as a text table."""
-    groups = ["no answer", "formula", "sign", "scale", "arithmetic slip", "near miss", "other"]
-    rows = [f"{'type':<11} {'wrong':>9}  " + "  ".join(f"{g:>9}" for g in groups)]
+    """Wrong answers by question type and cause group, as a text table; the last column
+    counts those whose own setup, evaluated exactly, would have been right."""
+    groups = ["no answer", "arithmetic slip", "formula", "sign", "scale", "near miss", "other"]
+    rows = [f"{'type':<11} {'wrong':>9}  " + "  ".join(f"{g:>9}" for g in groups)
+            + "  calculator right"]
     for qtype, t in by_type.items():
         counts = Counter()
         for cause, c in t["causes"].items():
             counts[cause_group(cause)] += c
         rows.append(f"{qtype:<11} {t['wrong']:>4}/{t['n']:<4}  "
-                    + "  ".join(f"{counts[g]:>9}" for g in groups))
+                    + "  ".join(f"{counts[g]:>9}" for g in groups)
+                    + f"  {t.get('calculator_right', 0):>16}")
     return "\n".join(rows)

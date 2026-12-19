@@ -55,12 +55,18 @@ GROWTH = dict(qtype="growth", answer=20.0, answer_type="percentage",
 
 @pytest.mark.parametrize("text, pred, cause", [
     ("The growth is high.", None, "no answer"),
-    ("Answer: 16.67", 16.67, "formula: divides by the new revenue"),
+    ("(1.2 - 1.0) / 1.0 = 0.3 = 30%\nAnswer: 30", 30.0, "arithmetic slip"),
+    ("(1.2 - 1.0) / 1.0 ≈ 0.3 = 30%\nAnswer: 30", 30.0, "arithmetic slip"),      # ≈ is =
+    ("(1.2 - 1.0) / 1.0 = 0.2009 = 20.2%\nAnswer: 20.2", 20.2, "near miss"),  # 0.45%: rounding
+    ("(1.2 - 1.0) / 1.2 = 0.1667 = 16.67%\nAnswer: 16.67", 16.67,
+     "formula: divides by the new revenue"),
+    # the text shows the right formula and a slip, so the slip is the cause, even though
+    # the result happens to be "the change in $B" (0.2)
+    ("(1.2 - 1.0) / 1.0 = 0.02 / 1.0 = 0.2\nAnswer: 0.2", 0.2, "arithmetic slip"),
     ("Answer: 0.2", 0.2, "formula: a fraction, not percent"),       # before "scale"
     ("Answer: 25", 25.0, "formula: the worked example's answer"),
     ("Answer: -20", -20.0, "sign"),
     ("Answer: 2000", 2000.0, "scale"),
-    ("(1.2 - 1.0) / 1.0 = 0.3 = 30%\nAnswer: 30", 30.0, "arithmetic slip"),
     ("Answer: 20.3", 20.3, "near miss"),
     ("(1.2 - 1.0) / 1.0 = 0.2 = 20%\nAnswer: 77", 77.0, "other"),
 ])
@@ -71,6 +77,49 @@ def test_the_causes_and_their_order(text, pred, cause):
 def test_a_slip_names_the_calculation():
     assert classify(GROWTH, "(1.2 - 1.0) / 1.0 = 0.3\nAnswer: 30", 30.0) == (
         "arithmetic slip", "(1.2 - 1.0) / 1.0 = 0.3 (is 0.2)")
+
+
+def test_a_slip_is_any_error_beyond_the_answer_tolerance():
+    """8.8 * 1.22 is 10.736: 10.656 is 0.75% off, enough to fail the 0.5% tolerance."""
+    assert arithmetic_slips("8.8 * 1.22 = 10.656") == ["8.8 * 1.22 = 10.656 (is 10.736)"]
+    assert arithmetic_slips("0.7 / 2.6 = 0.27") == []          # 0.3%: a rounded intermediate
+
+
+@pytest.mark.parametrize("text, expected, right", [
+    ("Growth = (1.2 - 1.0) / 1.0 = 0.3 = 30%\nAnswer: 30", "(1.2 - 1.0) / 1.0", True),
+    ("Margin = (Profit / Revenue) * 100 = ($0.58 / $1.5) * 100 = 39.33%\nAnswer: 39.33",
+     "(0.58 / 1.5) * 100", None),
+    ("Total = $4.3B + $1.9B + $1.9B = $7.1B\nAnswer: 7.1", "4.3 + 1.9 + 1.9", None),
+    ("= 8.8 * (1 + 22%) = 10.656", "8.8 * (1 + 22%)", None),
+    ("Growth = (1.2 - 1.0) / 1.2 = 0.1667\nAnswer: 16.67", "(1.2 - 1.0) / 1.2", False),
+    ("The growth is 30%.\nAnswer: 30", None, None),
+])
+def test_the_setup_and_what_a_calculator_would_have_answered(text, expected, right):
+    from grpo.evaluation.errors import calculator_right, setup
+    found = setup(text)
+    assert (found[0] if found else None) == expected
+    if right is not None:
+        assert calculator_right(GROWTH, text) is right
+    if expected is None:
+        assert calculator_right(GROWTH, text) is None
+
+
+def test_a_calculator_on_the_setup_uses_the_task_rule():
+    margin = dict(qtype="margin", answer=38.67, answer_type="percentage",
+                  context="The company generated revenue of $1.5B and operating profit of "
+                          "$0.58B in the fiscal year.")
+    total = dict(qtype="comparison", answer=8.1, answer_type="dollar",
+                 context="Quarterly revenues: Q1=$4.3B, Q2=$1.9B, Q3=$1.9B.")
+    proj = dict(qtype="projection", answer=10.74, answer_type="dollar",
+                context="Current annual revenue is $8.8B with a 22% annual growth rate.")
+    from grpo.evaluation.errors import calculator_right
+    assert calculator_right(margin, "= ($0.58 / $1.5) * 100 = 39.33%") is True
+    assert calculator_right(margin, "= ($0.58 / $1.5) * 100% = 39.33%") is True  # a fraction
+    assert calculator_right(total, "= $4.3B + $1.9B + $1.9B = $7.1B") is True
+    assert calculator_right(proj, "= 8.8 * (1 + 22%) = 8.8 * 1.22 = 10.656") is True
+    assert calculator_right(total, "= 4.3 + 1.9 = 6.2") is False
+    # a dollar answer is never read as a fraction
+    assert calculator_right(total, "= 0.081 * 1 = 0.081") is False
 
 
 def test_written_calculations_are_checked():
@@ -105,6 +154,8 @@ def test_wrong_answers_counts_and_records_each_wrong_answer():
     assert item["text"] == texts[item["index"]] and item["cause"]
     table = format_table(by_type)
     assert "formula" in table.splitlines()[0] and len(table.splitlines()) == 1 + len(by_type)
+    assert "calculator right" in table.splitlines()[0]
+    assert all("calculator_right" in it and "setup" in it for it in items)
 
 
 def test_grpo_errors_on_a_finished_run(cfg, tmp_path, capsys):
