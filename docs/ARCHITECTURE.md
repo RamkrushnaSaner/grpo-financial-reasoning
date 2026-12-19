@@ -32,6 +32,8 @@ src/grpo/
   training.py          the training loop, telemetry, fingerprinted checkpoint
   evaluation/
     heldout.py         greedy accuracy, format, pass@k, one record per question
+    errors.py          `grpo errors`: each wrong greedy answer's cause (a named wrong formula, a
+                       slip in a written calculation, sign, scale, near miss, no answer)
     probes.py          base vs trained answers to the same question
     report.py          paired before/after comparison, plots, run report
   stats.py             pass@k, McNemar, paired bootstrap, Holm, window means, Welch t-test

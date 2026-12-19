@@ -215,7 +215,8 @@ def wrong_answers(records: List[dict], task, run: str) -> Tuple[List[dict], Dict
                           pred=pred, cause=cause, detail=detail, text=r.get("text", ""),
                           samples_right=sum(samples) if samples else None,
                           samples=len(samples) if samples else None))
-    return items, {k: dict(v, causes=dict(v["causes"].most_common())) for k, v in by_type.items()}
+    return items, {k: dict(v, causes=dict(v["causes"].most_common()))
+                   for k, v in sorted(by_type.items())}
 
 
 def _pooled(per_run: Dict[str, dict]) -> dict:
