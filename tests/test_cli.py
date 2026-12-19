@@ -222,7 +222,7 @@ def test_summary_holm_adjusts_across_runs_and_groups_seeds(tmp_path):
 def test_parser_lists_the_documented_commands():
     sub = next(a for a in build_parser()._actions if a.dest == "command")
     assert set(sub.choices) == {"validate", "config", "run", "sweep", "summarize", "ask",
-                                "evaluate", "export", "diagnose", "precision"}
+                                "evaluate", "errors", "export", "diagnose", "precision"}
 
 
 def test_logger_switches_file_between_runs(tmp_path):
