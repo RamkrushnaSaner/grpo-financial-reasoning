@@ -263,6 +263,24 @@ The same corrected runs with **only β changed** (code 7bf9b72). For a group wit
 - **Greedy** −0.8 points (p = 0.69); KL 0.062 against 0.060 per token; lengths unchanged; 25.6–28.1 s per update.
 - **Coarse rounding is not a problem (TECH_DEBT A4).** Of the base model's 81 strict-parsed wrong greedy answers, none is the label rounded to one decimal and 4 are a whole number (3 growth rates, 1 comparison); after training, 0–1 of 200 per run, and none for projections. The 0.5% tolerance costs nothing through rounding, so the dataset needs no change.
 
+### Production polish (`notebooks/polish_t4.ipynb`, Tesla T4, 2026-12-19)
+
+Code b9e4c59 (pull request #23) against the code before it (ea8b9b4); torch 2.14.1, transformers 5.24.1, peft 0.22.0. Nothing was up for adoption: the notebook checks the two changes of roadmap step 5 on the GPU that trained the earlier results.
+
+| check | result |
+|---|---|
+| largest \|ρ − 1\| logged by six earlier runs (b8_s1–s3, matched_s1–s3; separate pass) | **exactly 0** in all 360 updates |
+| 10 updates of `base.yaml` (8 questions each, seed 1): today's code against the code before | adapters at most 6.4e-6 apart; training samples identical |
+| the code before, trained a second time | adapters at most 4.4e-6 apart; training samples identical |
+| seconds per update | 32.1 and 32.6 before, **27.3** after: **−15%** |
+| export of `matched_s1`, reloaded by `grpo export` | adapter: logits identical (difference 0.0), 8 of 8 greedy answers; merged model: logits at most 2.4e-4 apart, 8 of 8 |
+| the export reloaded with transformers + peft alone (`tools/check_export.py`) | adapter 8 of 8, merged model 8 of 8 answers identical to the trained model's |
+
+- **Skipping the pass is exact on the T4.** ρ = exp(log π_θ − log π_old) was exactly 1.0 at every answer token the 360 updates scored. Everything that uses log π_old goes through ρ (the clipped term, the k2 weight and their gradients), so taking log π_old from the update's own pass gives the same values: the change cannot alter what these runs trained.
+- **The T4 does not repeat a run bit for bit.** The same code with the same seed gave adapters 4.4e-6 apart after 10 updates. The answers sampled during training were identical, while the evaluations after training were not (the report records only whether they are identical). Today's code differs from the earlier code by the same order, 6.4e-6: GPU run-to-run noise, not the change. Reproducing a T4 run means the same results to within this noise, as Run 6's reproduction found (identical greedy numbers), not identical files. Every earlier same-training check ran on the CPU, which does repeat itself exactly.
+- **15% less time per update**: 32.3 s → 27.3 s (the earlier code's two runs agree to 0.5 s), about 5 minutes less per 60-update run. One 10-update run per side.
+- **The export works without this project.** The adapter reproduces the trained model exactly. Merging rounds the logits by up to 2.4e-4 (tolerance 1e-3) without changing an answer. The adapter with its tokenizer is 44.5 MB, on Drive in `grpo_results/polish/export/adapter`.
+
 ### Question-level A/B (15 questions)
 
 | group | expectation | correct | format |

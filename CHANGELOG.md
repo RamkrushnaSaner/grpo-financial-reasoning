@@ -318,6 +318,13 @@ settings.
   code twice) with `same_training.py --real --repeat`, and exports `matched_s1` and
   reloads it with transformers + peft alone.
 - 10 tests and 6 mutations.
+- T4 result (2026-12-19, docs/RESULTS.md): |ρ − 1| was exactly 0 in all 360 updates
+  of six earlier runs, so skipping the pass is exact there. Ten updates with the code
+  before and after differ by at most 6.4e-6 in the adapter, while the code before,
+  trained twice with the same seed, differs from itself by 4.4e-6: GPU run-to-run
+  noise (TECH_DEBT C7). 32.3 → 27.3 s per update (−15%). The export of `matched_s1`
+  reproduces the trained model exactly (logit difference 0.0; merged model 2.4e-4),
+  and transformers + peft alone give the same answers to 8 of 8 questions.
 
 **Full-precision model**
 - `base.yaml` loads the model in float32 without 4-bit quantisation
