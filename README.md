@@ -283,7 +283,7 @@ The same pattern covers tasks (`grpo.data.TASKS`), reward components (`grpo.rewa
 | the export checks the trained model against itself | `test_export_check_catches_an_export_that_does_not_reproduce_the_policy` |
 | the export writes an untrained adapter | `test_export_writes_a_standard_peft_adapter_that_reproduces_the_policy` |
 
-91 of 91 mutations make the suite fail (`make mutation` reruns the check; `test_every_mutation_still_applies` fails fast if a refactor retires one). The golden test (`test_update_matches_the_original_implementation`) additionally catches every mutation of the update itself, on both AVX-512 and generic CPU kernels.
+93 of 93 mutations make the suite fail (`make mutation` reruns the check; `test_every_mutation_still_applies` fails fast if a refactor retires one). The golden test (`test_update_matches_the_original_implementation`) additionally catches every mutation of the update itself, on both AVX-512 and generic CPU kernels.
 
 ---
 
