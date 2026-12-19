@@ -338,6 +338,17 @@ settings.
   wrong answer's text, label and how many of its 8 samples were right.
 - `notebooks/errors_cpu.ipynb` runs it on the three `base.yaml` runs, with no GPU.
 - 20 tests and 2 mutations.
+- After reading the 311 wrong answers of the first run (`errors_cpu.ipynb`): a slip is
+  any written calculation off by more than the answer tolerance (0.5%, was 1%); "≈",
+  "≅" and "~=" read as "="; a slip the text shows comes before a formula match; each
+  wrong answer's setup (its first calculation from the question's numbers) evaluated
+  exactly, with `calculator_right` and a column in the tables. 11 tests and 2
+  mutations.
+- Result (docs/RESULTS.md): all 224 wrong greedy answers of the `base.yaml` runs, and
+  all 87 of the base model, set up the right calculation on the right numbers and
+  compute it wrong (24 of 25 wrong sums off by exactly 1.0); a calculator on that setup
+  would make every one right. Training removed the base model's 6 missing answer lines
+  and fixed 18–27 questions per run, while breaking 8–12.
 
 **Full-precision model**
 - `base.yaml` loads the model in float32 without 4-bit quantisation
