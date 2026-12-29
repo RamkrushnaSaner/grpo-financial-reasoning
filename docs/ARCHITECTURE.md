@@ -32,8 +32,9 @@ src/grpo/
   training.py          the training loop, telemetry, fingerprinted checkpoint
   evaluation/
     heldout.py         greedy accuracy, format, pass@k, one record per question
-    errors.py          `grpo errors`: each wrong greedy answer's cause (a named wrong formula, a
-                       slip in a written calculation, sign, scale, near miss, no answer)
+    errors.py          `grpo errors`: each wrong greedy answer's cause, and whether its own setup,
+                       evaluated exactly, would have been right
+    rounding.py        how often a wrong answer is the label rounded too coarsely
     probes.py          base vs trained answers to the same question
     report.py          paired before/after comparison, plots, run report
   stats.py             pass@k, McNemar, paired bootstrap, Holm, window means, Welch t-test
@@ -41,7 +42,7 @@ src/grpo/
   utils.py             seeding, JSON, file hashing
   validation.py        mathematical checks of the update (tests 1-7)
   experiment.py        run directories, manifests, cached stages, pipeline, sweep (configs x seeds)
-  diagnostics.py       phase 0: environment, model commit, sampling gap, step speed
+  diagnostics.py       `grpo diagnose`: environment, model commit, sampling gap, step speed
   notebook.py          resumable notebook stages (state on Drive, logs, retries, validation)
   precision.py         weight precision study: speed, memory, NaN/inf, drift from float32
   export.py            `grpo export`: a run as a standard peft adapter (and merged model), checked by reloading
@@ -66,8 +67,9 @@ src/grpo/
 
 - `algorithm` never imports `data` or `rewards`: `grpo_step` receives the
   prompt ids, the sample (passed through untouched) and a reward object.
-- `rewards` uses the task only through its methods (`parse`, `verify`,
-  `follows_format`); `data` never imports `rewards`.
+- `rewards` scores answers only through the task's methods (`parse`, `verify`,
+  `follows_format`); only its self-check uses the financial verifier directly.
+  `data` never imports `rewards`.
 - Importing the package does not import transformers, peft or bitsandbytes;
   only the `hf_lora` loader does, when called.
 
@@ -89,7 +91,10 @@ task[qi] ──> task.messages ──> build_prompt_ids ──> generate_group (
    training.rollout_telemetry(task, result) ──> metrics.jsonl
 ```
 
-With `training.questions_per_step` B > 1, `grpo_batch_step` takes B scheduled
+At μ = 1 without dropout the separate `per_token_logps(old)` pass is skipped: the
+update's own log-probabilities, detached, are the old ones (`step.one_pass`).
+
+With `training.questions_per_step` B > 1 (8 in `base.yaml`), `grpo_batch_step` takes B scheduled
 questions at once: `generate_groups` samples all B·G answers in one left-padded
 `generate` call and returns each question's group in the one-question layout;
 each group is rewarded and given advantages as above, and groups whose
@@ -108,7 +113,7 @@ questions and how many had a learning signal (`informative`). B = 1 calls
 | Task | `grpo.data.TASKS` | subclass `Task`: `from_config`, `messages`, `parse(text, strict)`, `verify(pred, sample)`, `follows_format`; optional `subgroup`, `probes` |
 | Reward component | `grpo.rewards.REWARD_COMPONENTS` | `factory(task, **params) -> fn(text, sample) -> float` |
 | Advantage estimator | `grpo.algorithm.ADVANTAGES` | `fn(rewards: Tensor[G]) -> Tensor[G] or None` (None skips the step) |
-| Loss | `grpo.algorithm.LOSSES` | `fn(logp_new, logp_old, logp_ref, adv, mask, *, epsilon, beta) -> (loss, kl, clip_frac)` |
+| Loss | `grpo.algorithm.LOSSES` | `fn(logp_new, logp_old, logp_ref, adv, mask, *, epsilon, beta) -> (loss, kl, clip_frac)`; also `normalisation`, `kl_estimator` and `max_tokens` where a config changes them from the published form, as `base.yaml` does |
 | Model loader | `grpo.model.MODEL_LOADERS` | `fn(model_config) -> Policy` (any model whose state dict has `lora_` tensors) |
 
 Registered today: tasks `financial`; reward components `correct_binary`,
@@ -139,6 +144,10 @@ cfg = cfg.with_overrides({"reward.components": [
 run_pipeline(cfg)
 ```
 
+Start a new config with `extends: base.yaml`. The defaults in `config.py` are those of
+the original method (4-bit, one question per update, the published objective), not of
+`base.yaml`.
+
 **A reward component** (`grpo/rewards/components.py`): a factory taking the
 task and its `params`, returning `fn(text, sample) -> float` (as `brevity`
 above), then in YAML:
@@ -153,11 +162,12 @@ reward:
 **An advantage estimator** (`grpo/algorithm/advantages.py`):
 
 ```python
-@ADVANTAGES.register("group_mean")          # centre only, no std division
-def group_mean(rewards):
-    return None if rewards.std() < 1e-6 else rewards - rewards.mean()
+@ADVANTAGES.register("group_range")         # centre, then divide by the group's range
+def group_range(rewards):
+    span = rewards.max() - rewards.min()
+    return None if span < 1e-6 else (rewards - rewards.mean()) / span
 ```
-then `algorithm.advantage: group_mean`.
+then `algorithm.advantage: group_range`.
 
 **A loss** (`grpo/algorithm/losses.py`): same signature as `grpo_loss`; then
 `algorithm.loss: <name>`. Return the mean KL and clip fraction for telemetry.
@@ -218,15 +228,18 @@ the stages it affects.
 
 - **Unit tests** for every pure function (advantages, loss, mask, parser,
   verifier, reward formula, statistics, config loading).
-- **Regression tests** for every historical silent bug (see
-  [LESSONS.md](LESSONS.md)), and a **golden test**: the refactored update
-  reproduces loss, KL, clip fraction and updated weights recorded from the
-  pre-refactor code.
+- **Regression tests** for historical silent bugs (see [LESSONS.md](LESSONS.md)),
+  and a **golden test**: the update reproduces loss, KL, clip fraction and updated
+  weights recorded from the original notebook's code.
 - **End-to-end tests** of the real pipeline and CLI with the tiny CPU model
   (`configs/cpu_smoke.yaml`).
 - **Integration test** of the Hugging Face + peft path on a tiny locally
   built Qwen2 (skipped unless the `train` extras are installed).
-- **Documentation tests** check that commands, configs and paths named in the
-  docs exist.
-- **Mutation testing** (`tools/mutation_test.py`, `make mutation`) reintroduces
-  each historical bug into a copy of the code and requires the suite to fail.
+- **Documentation tests** check that commands, configs, paths and links in the
+  docs exist, and `tests/test_results.py` recomputes the reported figures from
+  `docs/data/`.
+- **Mutation testing** (`tools/mutation_test.py`, `make mutation`) puts known
+  bugs into a copy of the code, one at a time, and requires the suite to fail.
+- **`tools/same_training.py REF`** trains the CPU stand-in with an earlier
+  commit's code and with today's and compares the adapters bit for bit: run it
+  after any change to the update.

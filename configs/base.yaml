@@ -1,10 +1,7 @@
 # Base configuration: every setting, with the values used for new experiments.
 #
-# It is the Run 6 method (same model, reward, GRPO settings and schedule) with the
-# corrections made since: dataset version 2, on-policy sampling, evaluation with its
-# own decoding, LoRA dropout 0, stricter answer checking, 200 deduplicated test
-# questions, and the full-precision model instead of the 4-bit one. To reproduce the
-# reported run, use configs/run6.yaml. Other configs extend this file and list only what differs.
+# Each choice that an experiment settled names it (docs/RESULTS.md). Other configs extend
+# this file and list only what differs. The first reported run is configs/run6.yaml.
 #
 # Run directory: <experiment.output_dir>/<experiment.name>/ ; the name defaults
 # to the config file's stem.
@@ -16,8 +13,8 @@ experiment:
 model:
   loader: hf_lora             # hf_lora (Hugging Face + peft) | tiny (CPU stand-in, tests only)
   name: Qwen/Qwen2.5-0.5B-Instruct
-  revision: 7ae557604adf67be50417f59c2c2f167def9a775   # the commit phase 0 and the precision
-                              # check loaded (2026-12-14); null loads whatever is latest
+  revision: 7ae557604adf67be50417f59c2c2f167def9a775   # the commit every experiment
+                              # from the precision check on used; null loads the latest
   load_in_4bit: false         # NF4 base weights (QLoRA); needs bitsandbytes and a GPU. On a T4
                               # 4-bit was the slowest option and changed the model: the same
                               # greedy answer as float32 on 1 of 20 questions, strict accuracy
@@ -35,8 +32,9 @@ model:
 
 task:
   name: financial
-  version: 2                  # 1 = Run 6 generator (growth labels inconsistent with the
-                              # question for 63/104 growth items); 2 = labels from shown numbers
+  version: 2                  # 2 = labels computed from the numbers shown; 1 = Run 6's
+                              # generator (63 of 104 training growth labels are over 0.5
+                              # points from what the question gives)
   size: 650                   # questions 0..499 are identical for any size >= 500
   train_pool: 400             # questions 0..399 train, 400..649 held out
   seed: 42
@@ -59,12 +57,12 @@ reward:                       # weighted sum; only within-group differences matt
     - name: correct_graded    # 1 if correct, else lam * exp(-rel_err / kappa); parser fallback ON
       weight: 1.0
       params: {lam: 0.3, kappa: 0.2}   # keep lam < 0.5: two partials must not beat one exact
-    - name: format            # 1 if the answer contains "Answer:"
+    - name: format            # 1 if the strict parser reads "Answer: <number>"
       weight: 0.1             # 10:1 so an auxiliary reward cannot outbid correctness
 
 algorithm:
   group_size: 6               # G answers sampled per question
-  # The corrected GRPO objective (roadmap step 3; docs/METHOD.md). On a T4 it matched the
+  # The corrected GRPO objective (docs/METHOD.md). On a T4 it matched the
   # published objective (configs/published.yaml): 53.2% +/- 0.8 against 53.5% +/- 0.6
   # sampled strict accuracy, three seeds each, 95% CI -2.0 to +1.3 pp (docs/RESULTS.md).
   advantage: group_mean       # r - mean, in reward units (Dr. GRPO); group_std: (r - mean) / std,
@@ -114,7 +112,7 @@ evaluation:
   k: 8                        # samples per question (0 disables). They give the primary
                               # metric, the sampled strict accuracy: the share of the
                               # policy's own answers that are correct and well formatted.
-                              # On a T4 (notebooks/sampled_eval_t4.ipynb, 2026-12-16) it
+                              # On a T4 (docs/RESULTS.md, experiment 5) it
                               # showed training with signal-to-noise 11.7 across seeds,
                               # against 1.0 for greedy strict accuracy; ~5 min per evaluation
   k_questions: 0              # samples on all questions (0 = all; N = the first N only)
@@ -134,12 +132,12 @@ evaluation:
   save_every: 10              # save evaluation progress every N questions; an interrupted
                               # evaluation resumes there (0: never). No effect on results
   batch_size: 64              # greedy answers per generate call (left-padded); 1 = one question
-                              # at a time. On a T4 (notebooks/batched_eval_t4.ipynb,
-                              # 2026-12-16) batches of 8-64 gave all 200 answers identical to
+                              # at a time. On a T4 (docs/RESULTS.md, experiment 4)
+                              # batches of 8-64 gave all 200 answers identical to
                               # one at a time; 64 cut the greedy part from 8.0 to 0.4 min
   curve_every: 0              # progress chart: a held-out mini-test every N training steps
                               # (plus before step 1 and after the last), stored in train.json
                               # and plotted in curve.png. 0 = off; training is identical
-                              # either way. notebooks/learning_curve_t4.ipynb uses 10
+                              # either way
   curve_n: 64                 # questions per mini-test (the first held-out ones)
   curve_k: 4                  # samples per question in a mini-test

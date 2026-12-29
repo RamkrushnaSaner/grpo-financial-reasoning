@@ -1,0 +1,623 @@
+{
+ "code": "147e15ee237fc3ee6e12916245d9ec707ded01e3",
+ "dry_run": false,
+ "environment_first_session": {
+  "python": "3.13.18",
+  "torch": "2.14.1+cu130",
+  "cuda": "13.0",
+  "transformers": "5.24.1",
+  "peft": "0.22.0",
+  "gpu": "Tesla T4",
+  "resources": {
+   "gpu": {
+    "name": "Tesla T4",
+    "memory_used_mb": 0,
+    "memory_total_mb": 15360
+   },
+   "ram_available_gb": 11.4,
+   "disk_free_gb": {
+    "/content/drive/MyDrive/grpo_results/phase0": 223.6,
+    "/content": 235.3
+   }
+  }
+ },
+ "stages": {
+  "tests": {
+   "status": "done",
+   "minutes": 0.9,
+   "result": {
+    "summary": "246 passed, 1 warning in 44.01s"
+   }
+  },
+  "validate": {
+   "status": "done",
+   "minutes": 0.1,
+   "result": {}
+  },
+  "smoke": {
+   "status": "done",
+   "minutes": 4.8,
+   "result": {
+    "acc_strict": [
+     0.125,
+     0.25
+    ],
+    "acc_overall": [
+     0.125,
+     0.25
+    ],
+    "format": [
+     0.75,
+     1.0
+    ]
+   }
+  },
+  "diagnose_run6": {
+   "status": "done",
+   "minutes": 12.1,
+   "result": {
+    "commit": null,
+    "tv_mean": 0.10770909204202617,
+    "mass_cut_mean": 0.03600040630089922,
+    "kl_q_pi": 0.11072824105963941,
+    "notes": [],
+    "estimate_minutes": {
+     "training": 20.393222511999966,
+     "one_evaluation": 14.29361752789999,
+     "run_with_cached_baseline": 34.686840039899955,
+     "run_without_baseline": 48.980457567799945
+    },
+    "decoding": {
+     "config": {
+      "acc_strict": 0.1,
+      "acc_overall": 0.2,
+      "format": 0.5666666666666667,
+      "mean_len": 54.3,
+      "eval_sec": 166.58245330199998,
+      "sec_per_question": 5.5527484434
+     },
+     "plain greedy": {
+      "acc_strict": 0.26666666666666666,
+      "acc_overall": 0.26666666666666666,
+      "format": 0.9333333333333333,
+      "mean_len": 54.7,
+      "eval_sec": 167.12164537900003,
+      "sec_per_question": 5.570721512633335
+     }
+    }
+   }
+  },
+  "diagnose_base": {
+   "status": "done",
+   "minutes": 6.8,
+   "result": {
+    "commit": null,
+    "tv_mean": 0.0,
+    "mass_cut_mean": 0.0,
+    "kl_q_pi": 0.0,
+    "notes": [],
+    "estimate_minutes": {
+     "training": 19.20338487750007,
+     "one_evaluation": 29.963380496500047,
+     "run_with_cached_baseline": 49.16676537400012,
+     "run_without_baseline": 79.13014587050017
+    },
+    "decoding": {
+     "config": {
+      "acc_strict": 0.2,
+      "acc_overall": 0.2,
+      "format": 0.8,
+      "mean_len": 66.4,
+      "eval_sec": 64.84238080199998,
+      "sec_per_question": 6.484238080199998
+     }
+    }
+   }
+  },
+  "reproduce": {
+   "status": "done",
+   "minutes": 58.8,
+   "result": {
+    "acc_strict": [
+     0.1,
+     0.1
+    ],
+    "acc_overall": [
+     0.16666666666666666,
+     0.43333333333333335
+    ],
+    "format": [
+     0.6166666666666667,
+     0.2
+    ],
+    "table": {
+     "acc_overall": {
+      "reported": [
+       0.167,
+       0.433
+      ],
+      "measured": [
+       0.16666666666666666,
+       0.43333333333333335
+      ]
+     },
+     "format": {
+      "reported": [
+       0.617,
+       0.2
+      ],
+      "measured": [
+       0.6166666666666667,
+       0.2
+      ]
+     },
+     "pass@1": {
+      "reported": [
+       0.158,
+       0.244
+      ],
+      "measured": [
+       0.15833333333333333,
+       0.2444444444444444
+      ]
+     },
+     "pass@6": {
+      "reported": [
+       0.483,
+       0.583
+      ],
+      "measured": [
+       0.48333333333333334,
+       0.6833333333333333
+      ]
+     }
+    },
+    "verdicts": [
+     "matches the reported run"
+    ]
+   }
+  }
+ },
+ "diagnose_run6": {
+  "config": "run6",
+  "environment": {
+   "python": "3.13.18",
+   "libraries": {
+    "torch": "2.14.1+cu130",
+    "transformers": "5.24.1",
+    "peft": "0.22.0",
+    "bitsandbytes": "0.51.0",
+    "accelerate": "1.16.0",
+    "numpy": "2.4.6"
+   },
+   "device": "Tesla T4",
+   "cuda": "13.0",
+   "gpu_count": 1,
+   "gpu_memory_gb": 14.56,
+   "compute_capability": "7.5",
+   "cudnn": 92900
+  },
+  "speed": {
+   "4-bit": [
+    {
+     "group_size": 6,
+     "sec_per_rollout": 8.740869084499991,
+     "sec_per_step": 20.393222511999966,
+     "tokens_per_sec": 23.09590844325118,
+     "mean_answer_tokens": 78.5,
+     "skipped_steps": 0,
+     "peak_memory_gb": 7.134
+    },
+    {
+     "group_size": 12,
+     "sec_per_rollout": 17.831358981500102,
+     "sec_per_step": 26.286054095000054,
+     "tokens_per_sec": 36.749524919517896,
+     "mean_answer_tokens": 80.5,
+     "skipped_steps": 0,
+     "peak_memory_gb": 13.594
+    }
+   ],
+   "unquantised float32": [
+    {
+     "group_size": 6,
+     "sec_per_rollout": 9.78046390399993,
+     "sec_per_step": 14.919831587999965,
+     "tokens_per_sec": 30.86495965345752,
+     "mean_answer_tokens": 76.75,
+     "skipped_steps": 0,
+     "peak_memory_gb": 7.765
+    },
+    {
+     "group_size": 12,
+     "sec_per_rollout": 9.041338692499949,
+     "sec_per_step": 15.986142699000084,
+     "tokens_per_sec": 36.75057898968633,
+     "mean_answer_tokens": 48.958333333333336,
+     "skipped_steps": 0,
+     "peak_memory_gb": 12.339
+    }
+   ]
+  },
+  "model": {
+   "commit": null,
+   "param_dtypes": {
+    "bfloat16": 122,
+    "uint8": 168,
+    "float32": 336
+   },
+   "trainable_params": 8798208,
+   "total_params": 323917696,
+   "lm_head_dtype": "bfloat16",
+   "generation_config": {
+    "do_sample": true,
+    "temperature": 0.7,
+    "top_k": 20,
+    "top_p": 0.8,
+    "repetition_penalty": 1.1,
+    "pad_token_id": 151643,
+    "bos_token_id": 151643,
+    "eos_token_id": [
+     151645,
+     151643
+    ],
+    "transformers_version": "5.24.1"
+   }
+  },
+  "sampling_gap": {
+   "on_policy": false,
+   "questions": 4,
+   "group_size": 6,
+   "answer_tokens": 1880,
+   "generate_kwargs": {
+    "max_new_tokens": 160,
+    "do_sample": true,
+    "temperature": 1.0,
+    "top_p": 0.95
+   },
+   "tv_mean": 0.10770909204202617,
+   "tv_p90": 0.35584708154201516,
+   "mass_cut_mean": 0.03600040630089922,
+   "tokens_with_over_10pct_cut": 0.10212765957446808,
+   "kl_q_pi": 0.11072824105963941
+  },
+  "evaluation_decoding": {
+   "questions": 30,
+   "effective_repetition_penalty": 1.1,
+   "config": {
+    "acc_strict": 0.1,
+    "acc_overall": 0.2,
+    "format": 0.5666666666666667,
+    "mean_len": 54.3,
+    "eval_sec": 166.58245330199998,
+    "sec_per_question": 5.5527484434
+   },
+   "plain greedy": {
+    "acc_strict": 0.26666666666666666,
+    "acc_overall": 0.26666666666666666,
+    "format": 0.9333333333333333,
+    "mean_len": 54.7,
+    "eval_sec": 167.12164537900003,
+    "sec_per_question": 5.570721512633335
+   }
+  },
+  "estimate_minutes": {
+   "training": 20.393222511999966,
+   "one_evaluation": 14.29361752789999,
+   "run_with_cached_baseline": 34.686840039899955,
+   "run_without_baseline": 48.980457567799945
+  }
+ },
+ "diagnose_base": {
+  "config": "base",
+  "environment": {
+   "python": "3.13.18",
+   "libraries": {
+    "torch": "2.14.1+cu130",
+    "transformers": "5.24.1",
+    "peft": "0.22.0",
+    "bitsandbytes": "0.51.0",
+    "accelerate": "1.16.0",
+    "numpy": "2.4.6"
+   },
+   "device": "Tesla T4",
+   "cuda": "13.0",
+   "gpu_count": 1,
+   "gpu_memory_gb": 14.56,
+   "compute_capability": "7.5",
+   "cudnn": 92900
+  },
+  "speed": {
+   "4-bit": [
+    {
+     "group_size": 6,
+     "sec_per_rollout": 8.349253562500053,
+     "sec_per_step": 19.20338487750007,
+     "tokens_per_sec": 21.5847363703914,
+     "mean_answer_tokens": 69.08333333333333,
+     "skipped_steps": 0,
+     "peak_memory_gb": 6.821
+    },
+    {
+     "group_size": 12,
+     "sec_per_rollout": 13.64222701299991,
+     "sec_per_step": 21.880649844999994,
+     "tokens_per_sec": 33.29425794757515,
+     "mean_answer_tokens": 60.708333333333336,
+     "skipped_steps": 0,
+     "peak_memory_gb": 12.445
+    }
+   ],
+   "unquantised float32": [
+    {
+     "group_size": 6,
+     "sec_per_rollout": 5.4331830475000515,
+     "sec_per_step": 9.74307095200004,
+     "tokens_per_sec": 33.7162688867175,
+     "mean_answer_tokens": 54.75,
+     "skipped_steps": 0,
+     "peak_memory_gb": 5.754
+    },
+    {
+     "group_size": 12,
+     "sec_per_rollout": 6.971210498999994,
+     "sec_per_step": 20.574101529000018,
+     "tokens_per_sec": 30.669626039833638,
+     "mean_answer_tokens": 52.583333333333336,
+     "skipped_steps": 0,
+     "peak_memory_gb": 13.189
+    }
+   ]
+  },
+  "model": {
+   "commit": null,
+   "param_dtypes": {
+    "bfloat16": 122,
+    "uint8": 168,
+    "float32": 336
+   },
+   "trainable_params": 8798208,
+   "total_params": 323917696,
+   "lm_head_dtype": "bfloat16",
+   "generation_config": {
+    "do_sample": true,
+    "temperature": 0.7,
+    "top_k": 20,
+    "top_p": 0.8,
+    "repetition_penalty": 1.1,
+    "pad_token_id": 151643,
+    "bos_token_id": 151643,
+    "eos_token_id": [
+     151645,
+     151643
+    ],
+    "transformers_version": "5.24.1"
+   }
+  },
+  "sampling_gap": {
+   "on_policy": true,
+   "questions": 4,
+   "group_size": 6,
+   "answer_tokens": 1609,
+   "generate_kwargs": {
+    "max_new_tokens": 160,
+    "do_sample": true,
+    "repetition_penalty": 1.0,
+    "temperature": 1.0,
+    "top_p": 1.0,
+    "top_k": 0
+   },
+   "tv_mean": 0.0,
+   "tv_p90": 0.0,
+   "mass_cut_mean": 0.0,
+   "tokens_with_over_10pct_cut": 0.0,
+   "kl_q_pi": 0.0
+  },
+  "evaluation_decoding": {
+   "questions": 10,
+   "effective_repetition_penalty": 1.0,
+   "config": {
+    "acc_strict": 0.2,
+    "acc_overall": 0.2,
+    "format": 0.8,
+    "mean_len": 66.4,
+    "eval_sec": 64.84238080199998,
+    "sec_per_question": 6.484238080199998
+   }
+  },
+  "estimate_minutes": {
+   "training": 19.20338487750007,
+   "one_evaluation": 29.963380496500047,
+   "run_with_cached_baseline": 49.16676537400012,
+   "run_without_baseline": 79.13014587050017
+  }
+ },
+ "run6": {
+  "comparison": {
+   "n": 60,
+   "k": 6,
+   "paired": true,
+   "rows": [
+    {
+     "label": "Strict accuracy (primary)",
+     "key": "acc_strict",
+     "before": 0.1,
+     "after": 0.1,
+     "delta_pp": 0.0,
+     "n": 60,
+     "test": "McNemar",
+     "p_value": 1.0,
+     "worse": 3,
+     "better": 3,
+     "verdict": "not significant"
+    },
+    {
+     "label": "Lenient accuracy",
+     "key": "acc_overall",
+     "before": 0.16666666666666666,
+     "after": 0.43333333333333335,
+     "delta_pp": 26.66666666666667,
+     "n": 60,
+     "test": "McNemar",
+     "p_value": 3.0517578125e-05,
+     "worse": 0,
+     "better": 16,
+     "verdict": "significant"
+    },
+    {
+     "label": "1step accuracy",
+     "key": "acc_1step",
+     "before": 0.21739130434782608,
+     "after": 0.5652173913043478,
+     "delta_pp": 34.78260869565217,
+     "n": 23,
+     "test": "McNemar",
+     "p_value": 0.0078125,
+     "worse": 0,
+     "better": 8,
+     "verdict": "significant"
+    },
+    {
+     "label": "2step accuracy",
+     "key": "acc_2step",
+     "before": 0.13513513513513514,
+     "after": 0.35135135135135137,
+     "delta_pp": 21.62162162162162,
+     "n": 37,
+     "test": "McNemar",
+     "p_value": 0.0078125,
+     "worse": 0,
+     "better": 8,
+     "verdict": "significant"
+    },
+    {
+     "label": "Format compliance",
+     "key": "format",
+     "before": 0.6166666666666667,
+     "after": 0.2,
+     "delta_pp": -41.66666666666667,
+     "n": 60,
+     "test": "McNemar",
+     "p_value": 4.649162292480469e-06,
+     "worse": 28,
+     "better": 3,
+     "verdict": "significant"
+    },
+    {
+     "label": "pass@1 (sampled)",
+     "key": "pass@1",
+     "before": 0.15833333333333333,
+     "after": 0.2444444444444444,
+     "delta_pp": 8.611111111111109,
+     "n": 60,
+     "scale": 100.0,
+     "test": "paired bootstrap",
+     "ci_low": 3.8888888888888884,
+     "ci_high": 13.333333333333334,
+     "verdict": "significant"
+    },
+    {
+     "label": "pass@6 (sampled)",
+     "key": "pass@6",
+     "before": 0.48333333333333334,
+     "after": 0.6833333333333333,
+     "delta_pp": 20.0,
+     "n": 60,
+     "scale": 100.0,
+     "test": "paired bootstrap",
+     "ci_low": 6.666666666666667,
+     "ci_high": 33.33333333333333,
+     "verdict": "significant"
+    },
+    {
+     "label": "Mean length (tokens)",
+     "key": "mean_len",
+     "before": 57.35,
+     "after": 46.88333333333333,
+     "delta_pp": -10.466666666666669,
+     "n": 60,
+     "scale": 1.0,
+     "test": "paired bootstrap",
+     "ci_low": -14.35,
+     "ci_high": -7.15,
+     "verdict": "significant"
+    }
+   ],
+   "gap": [
+    0.325,
+    0.43888888888888894
+   ],
+   "verdict": "No significant strict accuracy change (+0.0 pp, McNemar p = 1)."
+  },
+  "manifest": {
+   "name": "run6",
+   "created_utc": "2026-12-14T10:19:51+00:00",
+   "config_path": "configs/run6.yaml",
+   "command": "/content/grpo-financial-reasoning/src/grpo/__main__.py run configs/run6.yaml --set experiment.output_dir=/content/drive/MyDrive/grpo_results/phase0 --set experiment.name=run6 --set training.checkpoint_every=10 --set evaluation.save_every=10",
+   "fingerprints": {
+    "training": "3655eba25cdd",
+    "evaluation": "a1f28b667345"
+   },
+   "versions": {
+    "python": "3.13.18",
+    "torch": "2.14.1+cu130",
+    "transformers": "5.24.1",
+    "peft": "0.22.0",
+    "bitsandbytes": "0.51.0",
+    "accelerate": "1.16.0",
+    "numpy": "2.4.6"
+   },
+   "git": {
+    "commit": "147e15ee237fc3ee6e12916245d9ec707ded01e3",
+    "dirty": false
+   },
+   "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+   "hardware": {
+    "device": "Tesla T4",
+    "cuda": "13.0",
+    "gpu_count": 1,
+    "gpu_memory_gb": 14.56,
+    "compute_capability": "7.5",
+    "cudnn": 92900
+   },
+   "model": {
+    "commit": null,
+    "param_dtypes": {
+     "bfloat16": 122,
+     "uint8": 168,
+     "float32": 336
+    },
+    "trainable_params": 8798208,
+    "total_params": 323917696,
+    "lm_head_dtype": "bfloat16"
+   },
+   "stage_seconds": {
+    "before": 1127.7,
+    "train": 959.6,
+    "after": 898.7,
+    "probes": 533.7
+   },
+   "peak_memory_gb": 7.157
+  },
+  "train_summary": {
+   "steps": 60,
+   "degenerate_rate": 0.0,
+   "nonfinite_steps": 0,
+   "first_update_kl": 0.0,
+   "exact_first": 0.25555555555555554,
+   "exact_last": 0.33333333333333337,
+   "strict_first": 0.07777777777777777,
+   "strict_last": 0.18888888888888886,
+   "format_first": 0.3333333333333333,
+   "format_last": 0.4444444444444445,
+   "kl_last": 0.027583092202742895,
+   "all_wrong_first": 0.26666666666666666,
+   "all_wrong_last": 0.13333333333333333,
+   "trunc_rate_mean": 0.03611111111111111,
+   "entropy_first": 0.780132015546163,
+   "entropy_last": 0.5369874060153961,
+   "clip_frac_mean": 0.0037687920790631323,
+   "ratio_dev_max": 0.6970481872558594
+  }
+ }
+}

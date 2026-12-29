@@ -12,7 +12,7 @@ install-gpu:        ## GPU: everything needed to train
 test:               ## CPU test suite, no model download
 	python -m pytest
 
-lint:
+lint:               ## ruff
 	ruff check src tests tools
 
 validate:           ## reward properties + GRPO math checks (CPU, seconds)
@@ -30,13 +30,13 @@ smoke:              ## GPU, a few minutes: every stage on the real model
 diagnose:           ## GPU, ~20 min: model commit, sampling gap, step speed, decoding effect
 	grpo diagnose configs/run6.yaml
 
-reproduce:          ## GPU: the reported run (Run 6), dataset v1
+reproduce:          ## GPU: the first reported run (Run 6), known flaws included
 	grpo run configs/run6.yaml
 
-base:               ## GPU: the current method (float32, 8 questions per update), dataset v2
+base:               ## GPU: the current method (configs/base.yaml)
 	grpo run configs/base.yaml
 
-gated:              ## GPU: gated reward + no dropout (unvalidated fix)
+gated:              ## GPU: correctness pays only in the required format (configs/gated.yaml)
 	grpo run configs/gated.yaml
 
 ablations:          ## GPU: base + reward and lambda ablations, then a summary table
@@ -45,6 +45,6 @@ ablations:          ## GPU: base + reward and lambda ablations, then a summary t
 noise-floor:        ## GPU: base under 3 training seeds; the spread is the noise floor
 	grpo sweep configs/base.yaml --seeds 1 2 3 --no-probes
 
-clean:
+clean:              ## delete results, builds and caches
 	rm -rf results build dist .pytest_cache .ruff_cache src/*.egg-info
 	find . -name __pycache__ -type d -prune -exec rm -rf {} +

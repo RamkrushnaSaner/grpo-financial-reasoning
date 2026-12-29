@@ -18,7 +18,7 @@ estimators, losses and model loaders can be swapped from a config file.
 Importing the package does not import transformers, peft or bitsandbytes; only
 the ``hf_lora`` model loader does, when a model is loaded.
 """
-__version__ = "2.0.0"
+__version__ = "2.1.0"
 
 from .config import Config, load_config
 from .registry import Registry

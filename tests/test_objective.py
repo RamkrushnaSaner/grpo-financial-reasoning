@@ -1,5 +1,5 @@
-"""Roadmap step 3: the three switches that remove known biases from the GRPO
-objective, each checked against the property it is meant to have.
+"""The three switches that remove known biases from the GRPO objective, each
+checked against the property it is meant to have.
 
 - ``algorithm.advantage: group_mean``: advantages in reward units (Dr. GRPO).
 - ``algorithm.loss_normalisation``: how much each token's term weighs.
@@ -9,6 +9,8 @@ objective, each checked against the property it is meant to have.
 The defaults reproduce the original objective exactly
 (``test_update_matches_the_original_implementation`` in test_algorithm.py).
 """
+import itertools
+
 import pytest
 import torch
 from conftest import SAMPLE, tiny_config
@@ -39,6 +41,21 @@ def test_group_mean_keeps_advantages_in_reward_units():
     # doubling every reward doubles the advantage (group_std would not change)
     r = torch.tensor([0.9, 0.2, 0.0, 0.4, 1.0, 0.1])
     assert torch.allclose(group_mean(2 * r), 2 * group_mean(r))
+
+
+def test_group_mean_follows_the_expected_reward_gradient():
+    """Exact, over every group of G = 3 answers from a four-answer policy: the mean
+    includes the answer's own reward, which scales the gradient by (G - 1)/G."""
+    G, reward = 3, torch.tensor([1.0, 0.0, 0.3, 0.1], dtype=torch.float64)
+    pi = torch.softmax(torch.tensor([0.2, -0.5, 1.0, 0.1], dtype=torch.float64), 0)
+    grad_log = torch.eye(4, dtype=torch.float64) - pi       # d log pi(o) / d logits, by row
+    expected = torch.zeros(4, dtype=torch.float64)
+    for group in itertools.product(range(4), repeat=G):
+        o = torch.tensor(group)
+        adv = group_mean(reward[o])
+        if adv is not None:
+            expected += pi[o].prod() * (adv[:, None] * grad_log[o]).mean(0)
+    assert torch.allclose(expected, (G - 1) / G * (pi * reward) @ grad_log)
 
 
 def test_group_mean_skips_exactly_the_groups_group_std_skips():

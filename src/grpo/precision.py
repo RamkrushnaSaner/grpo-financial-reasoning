@@ -2,7 +2,7 @@
 
     grpo precision CONFIG [--precisions float32 4bit bfloat16 float16] [--out FILE]
 
-Phase 0 found the 4-bit model no faster than unquantised weights on a T4, with
+The first T4 measurements found 4-bit no faster than unquantised weights, with
 parts of it in bfloat16, which a T4 does not support natively. This study loads
 the model once per precision and measures, on identical work:
 

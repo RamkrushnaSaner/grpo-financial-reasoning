@@ -385,7 +385,3 @@ def _terminate(proc: subprocess.Popen) -> None:
 def _plain(obj: Any) -> Any:
     return json.loads(json.dumps(obj, default=str))
 
-
-def python_command(*args: str) -> List[str]:
-    """argv running a module with the kernel's own interpreter."""
-    return [sys.executable, *args]
