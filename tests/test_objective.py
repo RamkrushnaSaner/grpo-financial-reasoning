@@ -1,4 +1,4 @@
-"""Roadmap step 3: the three switches that remove known biases from the GRPO
+"""The three switches that remove known biases from the GRPO
 objective, each checked against the property it is meant to have.
 
 - ``algorithm.advantage: group_mean``: advantages in reward units (Dr. GRPO).

@@ -1,4 +1,4 @@
-"""How often a wrong answer is the right answer rounded too coarsely (TECH_DEBT A4).
+"""How often a wrong answer is the right answer rounded too coarsely.
 
 The relative tolerance accepts answers within 0.5% of the label, so a projection
 of $2.53B answered as $2.5B (1.2% off) counts as wrong. That is deliberate, but

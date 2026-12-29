@@ -75,8 +75,8 @@ def correct_gated(task, lam: float = 0.3, kappa: float = 0.2) -> Callable[[str, 
     """Credit ONLY when the answer honours the output contract: the parser runs
     in strict mode, so a missing or malformed tag earns nothing. Format becomes
     a gate rather than an addend, and correctness can no longer starve the
-    format signal. Proposed fix for the Run 6 format collapse; not yet
-    validated by a training run."""
+    format signal. Against ``correct_graded`` it was inconclusive on accuracy
+    (docs/RESULTS.md, experiment 9)."""
     _check_lam(lam)
     return lambda t, s: graded_score(task.parse(t, strict=True), s, task.verify, lam, kappa)
 

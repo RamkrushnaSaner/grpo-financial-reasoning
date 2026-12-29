@@ -9,6 +9,8 @@
     grpo ask     CONFIG --question ...    one question through the base and trained policy
     grpo evaluate CONFIG [--run-dir DIR] [--out FILE]
                                           held-out evaluation of the base model or a trained adapter
+    grpo errors  RUN_DIR ... [--out FILE] why answers are wrong: every wrong greedy answer, by cause
+    grpo export  RUN_DIR [--merged]       the trained adapter in the standard peft format
     grpo diagnose CONFIG [--out FILE]     model commit, sampling gap, speed, decoding effect
     grpo precision CONFIG [--out FILE]    4-bit vs bf16 vs fp16 vs fp32: speed, memory, soundness
 """
@@ -95,7 +97,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--check", type=int, default=4, metavar="N",
                    help="held-out questions to compare on (default 4)")
 
-    p = sub.add_parser("diagnose", help="measure the model and GPU before a long job (phase 0)")
+    p = sub.add_parser("diagnose", help="measure the model and GPU before a long job")
     _add_config(p)
     p.add_argument("--out", help="JSON report (default: <output_dir>/diagnose_<name>.json)")
     p.add_argument("--questions", type=int, default=4,

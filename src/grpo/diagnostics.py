@@ -1,4 +1,4 @@
-"""Phase 0: measure the real model on the real GPU before a long job.
+"""Measure the real model on the real GPU before a long job.
 
     grpo diagnose CONFIG [--set k=v ...] [--out FILE]
 

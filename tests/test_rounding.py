@@ -1,4 +1,4 @@
-"""TECH_DEBT A4: how often a wrong answer is the label rounded too coarsely."""
+"""How often a wrong answer is the label rounded too coarsely."""
 import pytest
 
 from grpo.data import FinancialTask

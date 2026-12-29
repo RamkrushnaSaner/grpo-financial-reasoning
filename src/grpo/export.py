@@ -1,4 +1,4 @@
-"""Export a trained run in the standard Hugging Face formats (TECH_DEBT C4).
+"""Export a trained run in the standard Hugging Face formats.
 
 ``adapter.pt`` holds the raw LoRA tensors, which only ``Policy.load_adapter``
 reads. ``grpo export RUN_DIR`` writes the same weights as a peft adapter

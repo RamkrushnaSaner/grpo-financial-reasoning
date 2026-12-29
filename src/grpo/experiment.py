@@ -145,7 +145,7 @@ def model_commit(name: str, revision: Optional[str] = None,
 
     Read from the local Hugging Face cache, where every download lives in
     ``snapshots/<commit>/``: ``config._commit_hash`` is no longer set by
-    transformers 5 (Phase 0 recorded ``commit: null``). None for a local
+    transformers 5 (the first T4 run recorded ``commit: null``). None for a local
     directory or when nothing is cached."""
     import os
     if not name or os.path.isdir(name):

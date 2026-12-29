@@ -32,8 +32,9 @@ src/grpo/
   training.py          the training loop, telemetry, fingerprinted checkpoint
   evaluation/
     heldout.py         greedy accuracy, format, pass@k, one record per question
-    errors.py          `grpo errors`: each wrong greedy answer's cause (a named wrong formula, a
-                       slip in a written calculation, sign, scale, near miss, no answer)
+    errors.py          `grpo errors`: each wrong greedy answer's cause, and whether its own setup,
+                       evaluated exactly, would have been right
+    rounding.py        how often a wrong answer is the label rounded too coarsely
     probes.py          base vs trained answers to the same question
     report.py          paired before/after comparison, plots, run report
   stats.py             pass@k, McNemar, paired bootstrap, Holm, window means, Welch t-test
@@ -41,7 +42,7 @@ src/grpo/
   utils.py             seeding, JSON, file hashing
   validation.py        mathematical checks of the update (tests 1-7)
   experiment.py        run directories, manifests, cached stages, pipeline, sweep (configs x seeds)
-  diagnostics.py       phase 0: environment, model commit, sampling gap, step speed
+  diagnostics.py       `grpo diagnose`: environment, model commit, sampling gap, step speed
   notebook.py          resumable notebook stages (state on Drive, logs, retries, validation)
   precision.py         weight precision study: speed, memory, NaN/inf, drift from float32
   export.py            `grpo export`: a run as a standard peft adapter (and merged model), checked by reloading
@@ -139,6 +140,10 @@ cfg = cfg.with_overrides({"reward.components": [
 run_pipeline(cfg)
 ```
 
+Start a new config with `extends: base.yaml`. The defaults in `config.py` are those of
+the original method (4-bit, one question per update, the published objective), not of
+`base.yaml`.
+
 **A reward component** (`grpo/rewards/components.py`): a factory taking the
 task and its `params`, returning `fn(text, sample) -> float` (as `brevity`
 above), then in YAML:
@@ -218,15 +223,18 @@ the stages it affects.
 
 - **Unit tests** for every pure function (advantages, loss, mask, parser,
   verifier, reward formula, statistics, config loading).
-- **Regression tests** for every historical silent bug (see
-  [LESSONS.md](LESSONS.md)), and a **golden test**: the refactored update
-  reproduces loss, KL, clip fraction and updated weights recorded from the
-  pre-refactor code.
+- **Regression tests** for historical silent bugs (see [LESSONS.md](LESSONS.md)),
+  and a **golden test**: the update reproduces loss, KL, clip fraction and updated
+  weights recorded from the original notebook's code.
 - **End-to-end tests** of the real pipeline and CLI with the tiny CPU model
   (`configs/cpu_smoke.yaml`).
 - **Integration test** of the Hugging Face + peft path on a tiny locally
   built Qwen2 (skipped unless the `train` extras are installed).
-- **Documentation tests** check that commands, configs and paths named in the
-  docs exist.
-- **Mutation testing** (`tools/mutation_test.py`, `make mutation`) reintroduces
-  each historical bug into a copy of the code and requires the suite to fail.
+- **Documentation tests** check that commands, configs, paths and links in the
+  docs exist, and `tests/test_results.py` recomputes the reported figures from
+  `docs/data/`.
+- **Mutation testing** (`tools/mutation_test.py`, `make mutation`) puts known
+  bugs into a copy of the code, one at a time, and requires the suite to fail.
+- **`tools/same_training.py REF`** trains the CPU stand-in with an earlier
+  commit's code and with today's and compares the adapters bit for bit: run it
+  after any change to the update.

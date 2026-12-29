@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+import grpo
 from grpo.algorithm import ADVANTAGES, LOSSES
 from grpo.cli import build_parser
 from grpo.config import Config, load_config
@@ -15,7 +16,7 @@ from grpo.model import MODEL_LOADERS
 from grpo.rewards import REWARD_COMPONENTS
 
 ROOT = Path(__file__).resolve().parents[1]
-DOCS = [ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md")), ROOT / "CHANGELOG.md",
+DOCS = [ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md")), ROOT / "CHANGELOG.md",
         ROOT / "notebooks" / "README.md"]
 CURRENT = [ROOT / "README.md", ROOT / "docs" / "ARCHITECTURE.md", ROOT / "docs" / "METHOD.md",
            ROOT / "docs" / "TECH_DEBT.md", ROOT / "notebooks" / "README.md"]
@@ -25,7 +26,8 @@ def _text(paths):
     return "\n".join(p.read_text() for p in paths)
 
 
-NOTEBOOKS = sorted((ROOT / "notebooks").glob("*.ipynb"))     # archive/ is history: not checked
+# archive/ is history: not checked
+NOTEBOOKS = sorted(p for p in (ROOT / "notebooks").rglob("*.ipynb") if p.parent.name != "archive")
 
 
 def _notebook_cells(path):
@@ -64,8 +66,7 @@ def test_every_config_named_in_docs_exists_and_loads():
     text = _text(DOCS) + (ROOT / "Makefile").read_text() + _notebook_code()
     names = set(re.findall(r"configs/[\w./*-]+\.yaml", text))
     names = {n for n in names if "*" not in n}
-    retired = {"configs/default.yaml", "configs/recommended.yaml"}      # named only as history
-    for n in sorted(names - retired):
+    for n in sorted(names):
         load_config(ROOT / n)
 
 
@@ -78,6 +79,30 @@ def test_every_repository_path_in_current_docs_exists():
         if not any(c.exists() for c in candidates):
             missing.append(p)
     assert not missing, missing
+
+
+def _anchors(path):
+    """GitHub's heading anchors: lower case, punctuation dropped, spaces to hyphens."""
+    heads = re.findall(r"(?m)^#+ (.+)$", path.read_text())
+    return {re.sub(r"[^\w\- ]", "", h.lower()).replace(" ", "-") for h in heads}
+
+
+@pytest.mark.parametrize("path", DOCS, ids=lambda p: str(p.relative_to(ROOT)))
+def test_relative_links_in_docs_resolve(path):
+    for target in re.findall(r"\]\(([^)\s]+)\)", path.read_text()):
+        if target.startswith(("http://", "https://")):
+            continue
+        name, _, anchor = target.partition("#")
+        file = (path.parent / name).resolve() if name else path
+        assert file.exists(), target
+        if anchor:
+            assert anchor in _anchors(file), target
+
+
+def test_version_is_the_same_everywhere():
+    version = re.search(r'(?m)^version = "(.+)"$', (ROOT / "pyproject.toml").read_text()).group(1)
+    assert version == grpo.__version__
+    assert re.search(r"(?m)^## (\S+)", (ROOT / "CHANGELOG.md").read_text()).group(1) == version
 
 
 def test_registered_names_in_architecture_match_the_registries():
@@ -108,7 +133,7 @@ def test_make_targets_used_in_readme_exist():
     readme = (ROOT / "README.md").read_text()
     used = set(re.findall(r"(?m)^\s*make ([a-z-]+)", readme))      # command lines
     used |= set(re.findall(r"`make ([a-z-]+)", readme))              # inline code
-    assert {"test", "check", "reproduce", "mutation"} <= used
+    assert {"test", "check", "base", "mutation"} <= used
     assert used <= targets, used - targets
 
 

@@ -1,8 +1,6 @@
 # base.yaml with GRPO's objective as published (DeepSeekMath): group-std
-# advantages, per-answer length normalisation, the k3 KL term, beta 0.04. This was
-# base.yaml until 2026-12-18 (8 questions per update; same training fingerprint),
-# and it is the reference of every comparison up to then. On a T4 it matched the
-# corrected objective now in base.yaml (docs/RESULTS.md).
+# advantages, per-answer length normalisation, the k3 KL term, beta 0.04. On a T4 it
+# matched the corrected objective in base.yaml (docs/RESULTS.md, experiment 8).
 extends: base.yaml
 
 algorithm:
