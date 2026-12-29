@@ -2,7 +2,7 @@
 """Reintroduce every historical bug into a temporary copy of the repository and
 check that the test suite fails for each one (README, "Testing").
 
-    python tools/mutation_test.py          # ~10 minutes on a laptop CPU
+    python tools/mutation_test.py          # about 40 minutes on a CPU
 
 Exit code 0 only if every mutation is caught.
 """
