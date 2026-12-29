@@ -32,8 +32,9 @@ model:
 
 task:
   name: financial
-  version: 2                  # 1 = Run 6 generator (growth labels inconsistent with the
-                              # question for 63/104 growth items); 2 = labels from shown numbers
+  version: 2                  # 2 = labels computed from the numbers shown; 1 = Run 6's
+                              # generator (63 of 104 training growth labels are over 0.5
+                              # points from what the question gives)
   size: 650                   # questions 0..499 are identical for any size >= 500
   train_pool: 400             # questions 0..399 train, 400..649 held out
   seed: 42

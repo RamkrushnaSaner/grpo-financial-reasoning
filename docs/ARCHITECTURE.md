@@ -67,8 +67,9 @@ src/grpo/
 
 - `algorithm` never imports `data` or `rewards`: `grpo_step` receives the
   prompt ids, the sample (passed through untouched) and a reward object.
-- `rewards` uses the task only through its methods (`parse`, `verify`,
-  `follows_format`); `data` never imports `rewards`.
+- `rewards` scores answers only through the task's methods (`parse`, `verify`,
+  `follows_format`); only its self-check uses the financial verifier directly.
+  `data` never imports `rewards`.
 - Importing the package does not import transformers, peft or bitsandbytes;
   only the `hf_lora` loader does, when called.
 
@@ -90,7 +91,10 @@ task[qi] ──> task.messages ──> build_prompt_ids ──> generate_group (
    training.rollout_telemetry(task, result) ──> metrics.jsonl
 ```
 
-With `training.questions_per_step` B > 1, `grpo_batch_step` takes B scheduled
+At μ = 1 without dropout the separate `per_token_logps(old)` pass is skipped: the
+update's own log-probabilities, detached, are the old ones (`step.one_pass`).
+
+With `training.questions_per_step` B > 1 (8 in `base.yaml`), `grpo_batch_step` takes B scheduled
 questions at once: `generate_groups` samples all B·G answers in one left-padded
 `generate` call and returns each question's group in the one-question layout;
 each group is rewarded and given advantages as above, and groups whose
@@ -109,7 +113,7 @@ questions and how many had a learning signal (`informative`). B = 1 calls
 | Task | `grpo.data.TASKS` | subclass `Task`: `from_config`, `messages`, `parse(text, strict)`, `verify(pred, sample)`, `follows_format`; optional `subgroup`, `probes` |
 | Reward component | `grpo.rewards.REWARD_COMPONENTS` | `factory(task, **params) -> fn(text, sample) -> float` |
 | Advantage estimator | `grpo.algorithm.ADVANTAGES` | `fn(rewards: Tensor[G]) -> Tensor[G] or None` (None skips the step) |
-| Loss | `grpo.algorithm.LOSSES` | `fn(logp_new, logp_old, logp_ref, adv, mask, *, epsilon, beta) -> (loss, kl, clip_frac)` |
+| Loss | `grpo.algorithm.LOSSES` | `fn(logp_new, logp_old, logp_ref, adv, mask, *, epsilon, beta) -> (loss, kl, clip_frac)`; also `normalisation`, `kl_estimator` and `max_tokens` where a config changes them from the published form, as `base.yaml` does |
 | Model loader | `grpo.model.MODEL_LOADERS` | `fn(model_config) -> Policy` (any model whose state dict has `lora_` tensors) |
 
 Registered today: tasks `financial`; reward components `correct_binary`,
@@ -158,11 +162,12 @@ reward:
 **An advantage estimator** (`grpo/algorithm/advantages.py`):
 
 ```python
-@ADVANTAGES.register("group_mean")          # centre only, no std division
-def group_mean(rewards):
-    return None if rewards.std() < 1e-6 else rewards - rewards.mean()
+@ADVANTAGES.register("group_range")         # centre, then divide by the group's range
+def group_range(rewards):
+    span = rewards.max() - rewards.min()
+    return None if span < 1e-6 else (rewards - rewards.mean()) / span
 ```
-then `algorithm.advantage: group_mean`.
+then `algorithm.advantage: group_range`.
 
 **A loss** (`grpo/algorithm/losses.py`): same signature as `grpo_loss`; then
 `algorithm.loss: <name>`. Return the mean KL and clip fraction for telemetry.

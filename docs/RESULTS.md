@@ -1,6 +1,6 @@
 # Results
 
-All experiments train Qwen2.5-0.5B-Instruct on synthetic one- and two-step financial questions, on a Colab T4. The summary file of every experiment from Run 6 on is in [`data/`](data/), and `tests/test_results.py` recomputes the headline figures below from those files.
+All experiments use Qwen2.5-0.5B-Instruct and synthetic one- and two-step financial questions, and ran on a Colab T4. The summary file of every experiment from Run 6 on is in [`data/`](data/), and `tests/test_results.py` recomputes the headline figures below from those files.
 
 **Metrics.** *Strict* accuracy counts an answer only when the number is right and written as `Answer: <number>`.
 
@@ -59,11 +59,13 @@ Run 6 is the project's first reported run (`notebooks/archive/grpo_master.ipynb`
 (pass@6 after training was 58.3% in the original and 68.3% in the reproduction: the original did not reseed before that evaluation.)
 
 - **The gain was entirely in lenient scoring.** The parser fell back to the last number in the text, so the model could earn the correctness reward without the required `Answer:` line, and it stopped writing the line. This is why strict accuracy became the measure.
-- **The untrained model was handicapped.** Evaluation inherited a repetition penalty of 1.1 from the model's defaults: strict accuracy was 10.0% with it and 26.7% without, on the first 30 questions. The 4-bit weights cost more (experiment 2).
+- **The untrained model was handicapped.** Evaluation inherited a repetition penalty of 1.1 from the model's defaults: strict accuracy was 10.0% with it and 26.7% without, on the first 30 questions. The 4-bit weights cost more still (experiments 2 and 3).
 - **Training sampled off-policy.** The inherited sampling filters removed 3.6% of the policy's probability per token on average, which the loss does not account for.
-- **The labels had a bug.** 11 of the 60 held-out labels (all growth questions) do not follow from the rounded numbers shown. Both models faced the same labels, so the change is fair and the absolute accuracies are understated. Dataset version 2 fixes them.
+- **The labels had a bug.** 11 of the 60 held-out labels (all growth questions) are more than the allowed 0.5 points away from what the rounded numbers shown give. Both models faced the same labels, so the change is fair and the absolute accuracies are understated. Dataset version 2 fixes them.
 
-`base.yaml` corrects all four. On 15 hand-written probe questions Run 6 went from 4 to 8 of 12 scored answers right, with format down from 60% to 27%. That shows what changed, not how much.
+`base.yaml` fixes the last three and is judged on strict accuracy. Its reward still has the parser fallback, which is hardly used under the current settings (experiment 9).
+
+On 15 hand-written probe questions Run 6 went from 4 to 8 of 12 scored answers right, with format down from 60% to 27%. That shows what changed, not how much.
 
 ### 2. Weight precision
 

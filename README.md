@@ -4,7 +4,7 @@
 
 A tested, modular PyTorch implementation of Group Relative Policy Optimization (GRPO), the reinforcement-learning algorithm behind DeepSeekMath and DeepSeek-R1. It fine-tunes Qwen2.5-0.5B-Instruct with LoRA to answer short financial questions whose answers can be checked by a program.
 
-The algorithm is written out rather than imported from an RL library: rollouts, rewards, advantages, the clipped loss, the KL penalty and the update. One training run takes about 27 minutes on a free Colab T4.
+The algorithm is written out rather than imported from an RL library: rollouts, rewards, advantages, the clipped loss, the KL penalty and the update. Training takes about 27 minutes on a free Colab T4.
 
 ## Results
 

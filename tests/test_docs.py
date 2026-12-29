@@ -99,6 +99,19 @@ def test_relative_links_in_docs_resolve(path):
             assert anchor in _anchors(file), target
 
 
+@pytest.mark.parametrize("path", DOCS, ids=lambda p: str(p.relative_to(ROOT)))
+def test_tables_in_docs_have_even_rows(path):
+    """An unescaped pipe in a cell silently shifts the rest of its row."""
+    width = None
+    for line in path.read_text().splitlines():
+        if not line.startswith("|"):
+            width = None
+            continue
+        cells = len(re.findall(r"(?<!\\)\|", line))
+        width = width or cells
+        assert cells == width, line
+
+
 def test_version_is_the_same_everywhere():
     version = re.search(r'(?m)^version = "(.+)"$', (ROOT / "pyproject.toml").read_text()).group(1)
     assert version == grpo.__version__

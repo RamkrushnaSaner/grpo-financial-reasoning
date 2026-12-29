@@ -17,10 +17,10 @@ Almost every failure in this project was **silent**: training ran, curves moved,
 | 9 | reused a single-use context manager | peft's `disable_adapter()` is a generator; re-entry raised `AttributeError` | re-enterable `Policy.use_base()` |
 | 10 | no test that reference ≠ policy | a no-op reference gives KL ≡ 0; the leash silently does nothing | `grpo run` checks it after training |
 | 11 | parser fallback in the reward path | correctness fired without the output contract; format 61.7% → 20.0% | strict accuracy became the measure; `correct_gated` closes the loophole (inconclusive on accuracy, `configs/gated.yaml`) |
-| 12 | LoRA dropout at μ=1 | `logp_old` in eval mode, `logp_new` in train mode, so ρ ≠ 1 | `lora_dropout: 0.0`; `max |ρ−1|` logged |
+| 12 | LoRA dropout at μ=1 | `logp_old` in eval mode, `logp_new` in train mode, so ρ ≠ 1 | `lora_dropout: 0.0`; `max \|ρ−1\|` logged |
 | 13 | `get_logger` returned early if any handler existed | a second run in the same session never wrote its log file | one run = one log file |
 | 14 | subgroup rows used the overall n for their standard error | 1-step significance reported as 5.4 SE instead of 3.3 SE | per-row n |
-| 15 | growth labels computed from the exact rate, question shows a rounded revenue | training and evaluation ran normally; 11 of the 60 held-out labels cannot be derived from their question | dataset `version: 2` (v1 kept for reproduction) |
+| 15 | growth labels computed from the exact rate, question shows a rounded revenue | training and evaluation ran normally; 11 of the 60 held-out labels are more than 0.5 points from what their question gives | dataset `version: 2` (v1 kept for reproduction) |
 | 16 | before/after "z" divided a difference by the SE of one proportion, and per-question outcomes were not saved | the overall verdict happened to survive; subgroup claims did not | per-question records + exact McNemar test |
 | 17 | training cache keyed by run name only | a changed config with the same name silently reused the old adapter | training fingerprint stored in `train.json` |
 | 18 | pass@k sampling not seeded at the start of an evaluation | BEFORE and AFTER sampled numbers depended on how much randomness earlier (or cached) stages had used | `evaluate` seeds at the start (`evaluation.seed` since 2.1) |
