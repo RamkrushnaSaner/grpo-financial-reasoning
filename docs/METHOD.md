@@ -25,7 +25,7 @@ $$\mathcal{J}(\theta)=\mathbb{E}\Big[\frac{1}{G}\sum_{i=1}^{G}\frac{1}{|o_i|}\su
 
 ## Why the group mean is enough
 
-The policy-gradient theorem gives ∇J = E[(R − b)∇log π_θ] for any baseline b that does not depend on the sampled answer, because E[b∇log π_θ] = b∇Σπ_θ = b∇1 = 0. Subtracting b leaves the gradient unbiased and lowers its variance. PPO learns b with a value network. GRPO uses the mean reward of the G attempts at the same question — a Monte-Carlo estimate of exactly that quantity, for free.
+The policy-gradient theorem gives ∇J = E[(R − b)∇log π_θ] for any baseline b that does not depend on the sampled answer, because E[b∇log π_θ] = b∇Σπ_θ = b∇1 = 0. Subtracting b leaves the gradient unbiased and lowers its variance. PPO learns b with a value network. GRPO uses the mean reward of the G attempts at the same question, a Monte-Carlo estimate of the expected reward, for free. That mean includes the answer's own reward, which only scales the expected gradient by (G − 1)/G and leaves its direction unchanged.
 
 **Cost:** a noisier baseline than a trained critic, and every token in a completion receives the same advantage.
 
@@ -35,7 +35,7 @@ The policy-gradient theorem gives ∇J = E[(R − b)∇log π_θ] for any baseli
 
 Each is removed by a setting in `algorithm`: on in `base.yaml`, off in `published.yaml`. `tests/test_objective.py` checks each against the property below.
 
-**1. Dividing by the group's spread** (`advantage: group_mean`, Liu et al. 2025, "Dr. GRPO"). $(r_i-\bar r)/\sigma_r$ rescales every group to unit spread, so the size of a push no longer says how much better an answer was. In a group of six, one right answer (1.0) among five wrong ones (0) gets +2.04; one wrong answer that earned a 0.1 format bonus among five that did not also gets +2.04. With $r_i-\bar r$ they get +0.83 and +0.083. Mean-centring alone is the policy-gradient baseline of the previous section, so the update is the plain gradient of the expected reward; it also stops questions with a small spread (nearly always right, or nearly always wrong) from weighing as much as questions the model gets right half the time.
+**1. Dividing by the group's spread** (`advantage: group_mean`, Liu et al. 2025, "Dr. GRPO"). $(r_i-\bar r)/\sigma_r$ rescales every group to unit spread, so the size of a push no longer says how much better an answer was. In a group of six, one right answer (1.0) among five wrong ones (0) gets +2.04; one wrong answer that earned a 0.1 format bonus among five that did not also gets +2.04. With $r_i-\bar r$ they get +0.83 and +0.083. Mean-centring alone is the policy-gradient baseline of the previous section, so the update follows the gradient of the expected reward; it also stops questions with a small spread (nearly always right, or nearly always wrong) from weighing as much as questions the model gets right half the time.
 
 **2. Averaging within each answer** (`loss_normalisation`). With $1/\lvert o_i\rvert$ every answer weighs the same whatever its length, so each token of a long answer weighs less: a wrong answer of 8 tokens is pushed down a quarter as much per token as a wrong answer of 2 tokens, which favours long wrong answers (and short right ones). `token` (DAPO) divides the sum over the group's tokens by their number; `constant` (Dr. GRPO) divides by $G\cdot$`max_new_tokens`, the same in every group, which makes the update the policy gradient of $\sum_t(\hat A_i-\beta\,\mathrm{KL}_t)$ scaled by a constant. With AdamW the overall scale matters little; what changes is the relative weight of tokens, answers and questions.
 
@@ -51,9 +51,9 @@ At μ = 1 (one update per group) the rollout policy and the policy being updated
 
 $$r=\begin{cases}1 & |p-a^*|\le\tau\\ \lambda\exp\!\big(-\tfrac{|p-a^*|}{\kappa\max(1,|a^*|)}\big)&\text{otherwise}\\ 0&\text{unparseable}\end{cases}\quad+\;0.1\cdot\mathbb{1}[\text{format}]$$
 
-- Depends only on relative error, so it is scale-free.
+- For answers of size 1 or more the partial credit depends only on the relative error.
 - **λ < 0.5**: two partial credits must never outrank one exact answer, or guessing becomes reward-optimal.
-- **Affine invariance**: Â is unchanged by r → αr + β (α > 0). Only differences between answers to the same question matter, and a component that scores every group member identically contributes exactly zero gradient — once it has actually saturated.
+- **Only differences within a group matter.** Adding a constant to every reward changes nothing, so a component that scores all answers to a question alike contributes no gradient. With `group_std` the scale cancels too; with `group_mean` (`base.yaml`) it does not, and β must be read in the same reward units.
 - **Consequence of dividing by the group std:** in a group where every answer is wrong, tiny differences in partial credit (or the format bonus alone) are scaled up to full-size advantages. The 10:1 weighting holds only in groups that mix right and wrong answers. (Liu et al. 2025 call this a question-level difficulty bias.)
 
 Reward components (`grpo.rewards.components`, selected in `reward.components`):

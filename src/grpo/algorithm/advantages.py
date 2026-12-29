@@ -23,9 +23,11 @@ def group_advantages(rewards: Union[torch.Tensor, Sequence[float]],
     """GRPO's estimator: A_i = (r_i - mean) / std, within one question's group.
 
     The group mean is a Monte-Carlo estimate of the policy's expected reward on
-    this question: an unbiased baseline that costs nothing, which is why GRPO
-    needs no critic. Returns None for a degenerate group (zero spread), which
-    carries no information. ``std`` is the unbiased (N-1) estimate.
+    this question: a baseline that costs nothing, which is why GRPO needs no
+    critic. The mean includes the answer's own reward, so centring alone gives
+    (G - 1)/G times the expected gradient (tests/test_objective.py). Returns None
+    for a degenerate group (zero spread), which carries no information. ``std`` is
+    the unbiased (N-1) estimate.
 
     Known property (Liu et al. 2025, "Dr. GRPO"): dividing by the group std
     gives a group whose rewards differ only slightly the same update size as
