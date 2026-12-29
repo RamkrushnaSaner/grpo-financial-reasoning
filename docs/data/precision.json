@@ -1,0 +1,209 @@
+{
+ "code": "6a9141ccc4b3dc2c484f4e4958ae8b102d6996ee",
+ "dry_run": false,
+ "environment_first_session": {
+  "python": "3.13.18",
+  "torch": "2.14.1+cu130",
+  "cuda": "13.0",
+  "transformers": "5.24.1",
+  "peft": "0.22.0",
+  "gpu": "Tesla T4",
+  "resources": {
+   "gpu": {
+    "name": "Tesla T4",
+    "memory_used_mb": 0,
+    "memory_total_mb": 15360
+   },
+   "ram_available_gb": 11.4,
+   "disk_free_gb": {
+    "/content/drive/MyDrive/grpo_results/precision": 223.6,
+    "/content": 235.3
+   }
+  }
+ },
+ "stages": {
+  "tests": {
+   "status": "done",
+   "minutes": 1.0
+  },
+  "validate": {
+   "status": "done",
+   "minutes": 0.1
+  },
+  "precision": {
+   "status": "done",
+   "minutes": 9.3
+  }
+ },
+ "precision": {
+  "config": "base",
+  "environment": {
+   "python": "3.13.18",
+   "libraries": {
+    "torch": "2.14.1+cu130",
+    "transformers": "5.24.1",
+    "peft": "0.22.0",
+    "bitsandbytes": "0.51.0",
+    "accelerate": "1.16.0",
+    "numpy": "2.4.6"
+   },
+   "device": "Tesla T4",
+   "cuda": "13.0",
+   "gpu_count": 1,
+   "gpu_memory_gb": 14.56,
+   "compute_capability": "7.5",
+   "cudnn": 92900
+  },
+  "order": [
+   "float32",
+   "4bit",
+   "bfloat16",
+   "float16"
+  ],
+  "reference_precision": "float32",
+  "reference_texts": [
+   "Operating Margin = (Operating Profit / Revenue) * 100 = ($0.58 / $1.5) * 100 = 39.33%\nAnswer: 39.33%",
+   "Projected revenue = Current revenue * (1 + Growth rate) = $4.8B * (1 + 0.06) = $4.8B * 1.06 = $5.128B\nAnswer: $5.128",
+   "Total revenue = $1.9B + $3.1B + $3.4B = $8.4B\nAnswer: $8.4",
+   "Growth = (2.4 - 2.2) / 2.2 = 0.2 / 2.2 = 0.0909 = 9.09%\nAnswer: 9.09",
+   "Operating Margin = (Operating Profit / Revenue) * 100 = ($3.16 / $7.9) * 100 = 40%\nAnswer: 40%",
+   "Total revenue = $4.3B + $1.9B + $1.9B = $8.1B\nAnswer: $8.1",
+   "Total revenue = $1.1B + $4.6B + $4.4B = $10B\nAnswer: $10",
+   "Total revenue = $4.5B + $2.1B + $1.5B = $8.1B\nAnswer: $8.1",
+   "Operating Margin = (Operating Profit / Revenue) * 100 = ($3.44 / $12.3) * 100 = 29.51%\nAnswer: 29.51%",
+   "Growth = (7.5 - 7.5) / 7.5 = 0%\nAnswer: 0%",
+   "Projected revenue = Current revenue * (1 + Growth rate) = $5.0B * (1 + 10%) = $5.0B * 1.10 = $5.5B\nAnswer: $5.5B",
+   "Growth = (1.2 - 1.0) / 1.0 = 0.2 / 1.0 = 0.2 = 20%\nAnswer: 20",
+   "Growth = (3.3 - 2.6) / 2.6 = 0.7 / 2.6 = 0.2723 = 27.23%\nAnswer: 27.23",
+   "Growth = (8.3 - 9.9) / 9.9 = -1.6 / 9.9 = -0.16 = -16%\nAnswer: -16%",
+   "Operating Margin = (Operating Profit / Revenue) * 100 = ($2.52 / $9.0) * 100 = 28.02%\nAnswer: 28.02%",
+   "Projected revenue = Current revenue * (1 + Growth rate) = $6.5B * (1 + 0.10) = $6.5B * 1.10 = $7.15B\nAnswer: $7.15",
+   "Operating Margin = (Operating Profit / Revenue) * 100 = ($2.91 / $8.3) * 100 = 35.13%\nAnswer: 35.13%",
+   "Projected revenue = Current revenue * (1 + Growth rate) = $8.8B * (1 + 22%) = $8.8B * 1.22 = $10.616B\nAnswer: $10.616",
+   "Growth = (8.6 - 7.0) / 7.0 = 1.6 / 7.0 = 0.2357 = 23.57%\nAnswer: 23.57",
+   "Operating Margin = (Operating Profit / Revenue) * 100%\nOperating Margin = ($1.3B / $3.6B) * 100% = 36.67%\nAnswer: 36.67%"
+  ],
+  "precisions": {
+   "float32": {
+    "weights": {
+     "frozen": {
+      "float32": 494032768
+     },
+     "trainable": {
+      "float32": 8798208
+     }
+    },
+    "lm_head_dtype": "float32",
+    "commit": "7ae557604adf67be50417f59c2c2f167def9a775",
+    "memory_after_load_gb": 1.906,
+    "logprob_nonfinite": 0,
+    "logprob_drift_mean": 0.0,
+    "logprob_drift_max": 0.0,
+    "answer_tokens": 848,
+    "sec_per_update": 2.0124267639999402,
+    "update_nonfinite": 0,
+    "sec_per_full_group": 9.248299809000002,
+    "tokens_per_group": 160,
+    "peak_memory_gb": 7.096,
+    "acc_strict": 0.55,
+    "format": 1.0,
+    "mean_len": 46.4,
+    "sec_per_question": 2.5431375936500045,
+    "same_greedy_answers": 1.0
+   },
+   "4bit": {
+    "weights": {
+     "frozen": {
+      "bfloat16": 136206208,
+      "uint8": 178913280
+     },
+     "trainable": {
+      "float32": 8798208
+     }
+    },
+    "lm_head_dtype": "bfloat16",
+    "commit": "7ae557604adf67be50417f59c2c2f167def9a775",
+    "memory_after_load_gb": 0.508,
+    "logprob_nonfinite": 0,
+    "logprob_drift_mean": 0.18845657308591704,
+    "logprob_drift_max": 4.825168609619141,
+    "answer_tokens": 848,
+    "sec_per_update": 3.425619855499974,
+    "update_nonfinite": 0,
+    "sec_per_full_group": 18.386003339999945,
+    "tokens_per_group": 160,
+    "peak_memory_gb": 5.565,
+    "acc_strict": 0.3,
+    "format": 0.9,
+    "mean_len": 58.4,
+    "sec_per_question": 6.328033158750003,
+    "same_greedy_answers": 0.05
+   },
+   "bfloat16": {
+    "weights": {
+     "frozen": {
+      "bfloat16": 494032768
+     },
+     "trainable": {
+      "float32": 8798208
+     }
+    },
+    "lm_head_dtype": "bfloat16",
+    "commit": "7ae557604adf67be50417f59c2c2f167def9a775",
+    "memory_after_load_gb": 1.002,
+    "logprob_nonfinite": 0,
+    "logprob_drift_mean": 0.013363372934429112,
+    "logprob_drift_max": 0.23462152481079102,
+    "answer_tokens": 848,
+    "sec_per_update": 3.0134332940001514,
+    "update_nonfinite": 0,
+    "sec_per_full_group": 12.61655630999985,
+    "tokens_per_group": 160,
+    "peak_memory_gb": 6.059,
+    "acc_strict": 0.6,
+    "format": 1.0,
+    "mean_len": 46.65,
+    "sec_per_question": 3.657784884799992,
+    "same_greedy_answers": 0.8
+   },
+   "float16": {
+    "weights": {
+     "frozen": {
+      "float16": 494032768
+     },
+     "trainable": {
+      "float32": 8798208
+     }
+    },
+    "lm_head_dtype": "float16",
+    "commit": "7ae557604adf67be50417f59c2c2f167def9a775",
+    "memory_after_load_gb": 1.002,
+    "logprob_nonfinite": 0,
+    "logprob_drift_mean": 0.001605627365898203,
+    "logprob_drift_max": 0.04775238037109375,
+    "answer_tokens": 848,
+    "sec_per_update": 2.1775462829999697,
+    "update_nonfinite": 0,
+    "sec_per_full_group": 10.86156831649987,
+    "tokens_per_group": 160,
+    "peak_memory_gb": 5.378,
+    "acc_strict": 0.6,
+    "format": 1.0,
+    "mean_len": 46.5,
+    "sec_per_question": 3.0930780496500008,
+    "same_greedy_answers": 0.85
+   }
+  },
+  "recommended": {
+   "precision": "float32",
+   "seconds_per_full_step": 11.260726572999943,
+   "reason": "fastest of ['bfloat16', 'float16', 'float32']: no non-finite values and mean |delta log p| <= 0.05"
+  }
+ },
+ "recommended": {
+  "precision": "float32",
+  "seconds_per_full_step": 11.260726572999943,
+  "reason": "fastest of ['bfloat16', 'float16', 'float32']: no non-finite values and mean |delta log p| <= 0.05"
+ },
+ "base_yaml": "model:\n  load_in_4bit: false\n  dtype: float32\n  revision: 7ae557604adf67be50417f59c2c2f167def9a775"
+}

@@ -1,0 +1,264 @@
+{
+ "code": "6cbce94c616ff5f553b5883637ce57ac837531b7",
+ "dry_run": false,
+ "config": "configs/base.yaml",
+ "seeds": [
+  1,
+  2,
+  3
+ ],
+ "environment_first_session": {
+  "python": "3.13.18",
+  "torch": "2.14.1+cu130",
+  "cuda": "13.0",
+  "transformers": "5.24.1",
+  "peft": "0.22.0",
+  "gpu": "Tesla T4",
+  "resources": {
+   "gpu": {
+    "name": "Tesla T4",
+    "memory_used_mb": 0,
+    "memory_total_mb": 15360
+   },
+   "ram_available_gb": 11.4,
+   "disk_free_gb": {
+    "/content/drive/MyDrive/grpo_results/noise_floor_fp32": 223.6,
+    "/content": 235.3
+   }
+  }
+ },
+ "stages": {
+  "tests": {
+   "status": "done",
+   "minutes": 1.0,
+   "result": {
+    "summary": "256 passed, 1 warning in 50.46s"
+   }
+  },
+  "validate": {
+   "status": "done",
+   "minutes": 0.1,
+   "result": {}
+  },
+  "seed_1": {
+   "status": "done",
+   "minutes": 35.3,
+   "result": {
+    "strict": [
+     0.565,
+     0.61
+    ],
+    "p_value": 0.10775214433670044,
+    "lenient": [
+     0.575,
+     0.61
+    ],
+    "format": [
+     0.97,
+     1.0
+    ],
+    "model_commit": "7ae557604adf67be50417f59c2c2f167def9a775",
+    "stage_minutes": {
+     "before": 13.6,
+     "train": 7.8,
+     "after": 13.5
+    }
+   }
+  },
+  "seed_2": {
+   "status": "done",
+   "minutes": 22.0,
+   "result": {
+    "strict": [
+     0.565,
+     0.605
+    ],
+    "p_value": 0.11531829833984375,
+    "lenient": [
+     0.575,
+     0.605
+    ],
+    "format": [
+     0.97,
+     1.0
+    ],
+    "model_commit": "7ae557604adf67be50417f59c2c2f167def9a775",
+    "stage_minutes": {
+     "before": 0.0,
+     "train": 7.8,
+     "after": 13.9
+    }
+   }
+  },
+  "seed_3": {
+   "status": "done",
+   "minutes": 21.6,
+   "result": {
+    "strict": [
+     0.565,
+     0.56
+    ],
+    "p_value": 1.0,
+    "lenient": [
+     0.575,
+     0.56
+    ],
+    "format": [
+     0.97,
+     1.0
+    ],
+    "model_commit": "7ae557604adf67be50417f59c2c2f167def9a775",
+    "stage_minutes": {
+     "before": 0.0,
+     "train": 7.8,
+     "after": 13.5
+    }
+   }
+  },
+  "spread": {
+   "status": "done",
+   "minutes": 0.1,
+   "result": {
+    "seeds": [
+     {
+      "config": "base",
+      "seeds": [
+       1,
+       2,
+       3
+      ],
+      "metric": "strict",
+      "after": {
+       "n": 3,
+       "mean": 0.5916666666666667,
+       "sd": 0.02753785273643047,
+       "min": 0.56,
+       "max": 0.61
+      },
+      "change": {
+       "n": 3,
+       "mean": 0.026666666666666727,
+       "sd": 0.02753785273643047,
+       "min": -0.004999999999999893,
+       "max": 0.04500000000000004
+      },
+      "significant": 0
+     }
+    ],
+    "runs": [
+     {
+      "run": "base_s1",
+      "seed": 1,
+      "acc_before": 0.565,
+      "acc_after": 0.61,
+      "p_value": 0.10775214433670044,
+      "p_holm": 0.3232564330101013,
+      "lenient_after": 0.61,
+      "format_after": 1.0,
+      "train_gain": -0.13333333333333333
+     },
+     {
+      "run": "base_s2",
+      "seed": 2,
+      "acc_before": 0.565,
+      "acc_after": 0.605,
+      "p_value": 0.11531829833984375,
+      "p_holm": 0.3232564330101013,
+      "lenient_after": 0.605,
+      "format_after": 1.0,
+      "train_gain": -0.13333333333333336
+     },
+     {
+      "run": "base_s3",
+      "seed": 3,
+      "acc_before": 0.565,
+      "acc_after": 0.56,
+      "p_value": 1.0,
+      "p_holm": 1.0,
+      "lenient_after": 0.56,
+      "format_after": 1.0,
+      "train_gain": -0.11111111111111105
+     }
+    ]
+   }
+  }
+ },
+ "noise_floor": {
+  "runs": [
+   {
+    "run": "base_s1",
+    "status": "done",
+    "seed": 1,
+    "metric": "strict",
+    "acc_before": 0.565,
+    "acc_after": 0.61,
+    "p_value": 0.10775214433670044,
+    "lenient_after": 0.61,
+    "format_after": 1.0,
+    "degenerate": 0.03333333333333333,
+    "distinct": 4.116666666666666,
+    "train_gain": -0.13333333333333333,
+    "kl_last": 0.02515442365159591,
+    "p_holm": 0.3232564330101013
+   },
+   {
+    "run": "base_s2",
+    "status": "done",
+    "seed": 2,
+    "metric": "strict",
+    "acc_before": 0.565,
+    "acc_after": 0.605,
+    "p_value": 0.11531829833984375,
+    "lenient_after": 0.605,
+    "format_after": 1.0,
+    "degenerate": 0.05,
+    "distinct": 4.166666666666667,
+    "train_gain": -0.13333333333333336,
+    "kl_last": 0.01993469732503096,
+    "p_holm": 0.3232564330101013
+   },
+   {
+    "run": "base_s3",
+    "status": "done",
+    "seed": 3,
+    "metric": "strict",
+    "acc_before": 0.565,
+    "acc_after": 0.56,
+    "p_value": 1.0,
+    "lenient_after": 0.56,
+    "format_after": 1.0,
+    "degenerate": 0.05,
+    "distinct": 4.383333333333334,
+    "train_gain": -0.11111111111111105,
+    "kl_last": 0.032433875774343805,
+    "p_holm": 1.0
+   }
+  ],
+  "seeds": [
+   {
+    "config": "base",
+    "seeds": [
+     1,
+     2,
+     3
+    ],
+    "metric": "strict",
+    "after": {
+     "n": 3,
+     "mean": 0.5916666666666667,
+     "sd": 0.02753785273643047,
+     "min": 0.56,
+     "max": 0.61
+    },
+    "change": {
+     "n": 3,
+     "mean": 0.026666666666666727,
+     "sd": 0.02753785273643047,
+     "min": -0.004999999999999893,
+     "max": 0.04500000000000004
+    },
+    "significant": 0
+   }
+  ]
+ }
+}

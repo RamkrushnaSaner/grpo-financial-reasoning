@@ -1,0 +1,181 @@
+{
+ "code": "b9e4c59dccf5e358aa0a7ad0550dc678d9edd002",
+ "reference_code": "ea8b9b4",
+ "dry_run": false,
+ "config": "configs/base.yaml",
+ "environment_first_session": {
+  "python": "3.13.18",
+  "torch": "2.14.1+cu130",
+  "cuda": "13.0",
+  "transformers": "5.24.1",
+  "peft": "0.22.0",
+  "gpu": "Tesla T4",
+  "resources": {
+   "gpu": {
+    "name": "Tesla T4",
+    "memory_used_mb": 0,
+    "memory_total_mb": 15360
+   },
+   "ram_available_gb": 11.4,
+   "disk_free_gb": {
+    "/content/drive/MyDrive/grpo_results/polish": 223.6,
+    "/content": 235.3
+   }
+  }
+ },
+ "rho": {
+  "runs": {
+   "batched_training/b8_s1": {
+    "updates": 60,
+    "max_ratio_dev": 0.0,
+    "nonzero_updates": 0,
+    "mu": 1,
+    "lora_dropout": 0.0,
+    "device": "Tesla T4"
+   },
+   "batched_seeds/b8_s2": {
+    "updates": 60,
+    "max_ratio_dev": 0.0,
+    "nonzero_updates": 0,
+    "mu": 1,
+    "lora_dropout": 0.0,
+    "device": "Tesla T4"
+   },
+   "batched_seeds/b8_s3": {
+    "updates": 60,
+    "max_ratio_dev": 0.0,
+    "nonzero_updates": 0,
+    "mu": 1,
+    "lora_dropout": 0.0,
+    "device": "Tesla T4"
+   },
+   "objective_matched/matched_s1": {
+    "updates": 60,
+    "max_ratio_dev": 0.0,
+    "nonzero_updates": 0,
+    "mu": 1,
+    "lora_dropout": 0.0,
+    "device": "Tesla T4"
+   },
+   "objective_matched/matched_s2": {
+    "updates": 60,
+    "max_ratio_dev": 0.0,
+    "nonzero_updates": 0,
+    "mu": 1,
+    "lora_dropout": 0.0,
+    "device": "Tesla T4"
+   },
+   "objective_matched/matched_s3": {
+    "updates": 60,
+    "max_ratio_dev": 0.0,
+    "nonzero_updates": 0,
+    "mu": 1,
+    "lora_dropout": 0.0,
+    "device": "Tesla T4"
+   }
+  },
+  "missing": [],
+  "max_ratio_dev": 0.0,
+  "updates": 360,
+  "exact": true
+ },
+ "same_training": {
+  "ref": "ea8b9b4",
+  "settings": [
+   "evaluation.probes=false",
+   "training.steps=10",
+   "evaluation.n=24",
+   "evaluation.k=4",
+   "evaluation.curve_every=0",
+   "experiment.seed=1"
+  ],
+  "real": true,
+  "identical": false,
+  "changed_files": [
+   "src/grpo/algorithm/rollout.py",
+   "src/grpo/algorithm/step.py",
+   "src/grpo/cli.py",
+   "src/grpo/export.py",
+   "src/grpo/model.py"
+  ],
+  "checks": {
+   "adapter": false,
+   "history": false,
+   "samples": true,
+   "evaluation": false
+  },
+  "max_adapter_diff": 6.440111974370666e-06,
+  "minutes": {
+   "reference": 5.347,
+   "current": 4.555,
+   "reference_again": 5.435
+  },
+  "devices": {
+   "reference": "Tesla T4",
+   "current": "Tesla T4",
+   "reference_again": "Tesla T4"
+  },
+  "repeat_checks": {
+   "adapter": false,
+   "history": false,
+   "samples": true,
+   "evaluation": false
+  },
+  "repeat_max_adapter_diff": 4.37727794633247e-06
+ },
+ "export": {
+  "source": "/content/drive/MyDrive/grpo_results/objective_matched/matched_s1",
+  "adapter": "/content/drive/MyDrive/grpo_results/polish/export/adapter",
+  "adapter_mb": 44.5,
+  "merged": "/content/polish_export/merged",
+  "adapter_check": {
+   "max_abs_logit_diff": 0.0,
+   "same_greedy": 8,
+   "prompts": 8
+  },
+  "merged_check": {
+   "max_abs_logit_diff": 0.0002416372299194336,
+   "same_greedy": 8,
+   "prompts": 8
+  },
+  "transformers_only": {
+   "identical": true,
+   "questions": 8,
+   "adapter_same": 8,
+   "merged_same": 8
+  }
+ },
+ "verdicts": {
+  "skip_is_exact_in_earlier_runs": true,
+  "gpu_training": "different, but the earlier code also differs from itself: GPU run-to-run noise",
+  "seconds_per_update": {
+   "reference": 32.08,
+   "current": 27.33,
+   "reference_again": 32.61
+  },
+  "time_saved": 0.148,
+  "export_reproduces_policy": true
+ },
+ "stages": {
+  "tests": {
+   "status": "done",
+   "minutes": 2.2
+  },
+  "validate": {
+   "status": "done",
+   "minutes": 0.1
+  },
+  "rho": {
+   "status": "done",
+   "minutes": 0.3
+  },
+  "same_gpu": {
+   "status": "done",
+   "minutes": 18.8
+  },
+  "export": {
+   "status": "done",
+   "minutes": 2.3
+  }
+ }
+}

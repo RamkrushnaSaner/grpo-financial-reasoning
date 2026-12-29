@@ -1,0 +1,134 @@
+{
+ "code": "042328f8afc8a97100f04bd54f67f6ba4e86b38e",
+ "dry_run": false,
+ "config": "configs/base.yaml",
+ "steps": 60,
+ "questions_per_step": 8,
+ "seed": 1,
+ "environment_first_session": {
+  "python": "3.13.18",
+  "torch": "2.14.1+cu130",
+  "cuda": "13.0",
+  "transformers": "5.24.1",
+  "peft": "0.22.0",
+  "gpu": "Tesla T4",
+  "resources": {
+   "gpu": {
+    "name": "Tesla T4",
+    "memory_used_mb": 0,
+    "memory_total_mb": 15360
+   },
+   "ram_available_gb": 11.3,
+   "disk_free_gb": {
+    "/content/drive/MyDrive/grpo_results/batched_training": 223.6,
+    "/content": 235.3
+   }
+  }
+ },
+ "run": {
+  "points": 7,
+  "train_minutes": 33.3,
+  "chart_minutes": 6.1,
+  "sec_per_update": 27.1,
+  "sec_per_question": 3.39,
+  "sampled_before": 0.231875,
+  "sampled_after": 0.531875,
+  "greedy_before": 0.565,
+  "greedy_after": 0.665
+ },
+ "curve": [
+  {
+   "step": 0,
+   "greedy_strict": 0.515625,
+   "sampled_strict": 0.19140625,
+   "format": 0.96875,
+   "mean_len": 48.9375,
+   "n": 64,
+   "k": 4
+  },
+  {
+   "step": 10,
+   "greedy_strict": 0.59375,
+   "sampled_strict": 0.3359375,
+   "format": 0.984375,
+   "mean_len": 48.921875,
+   "n": 64,
+   "k": 4
+  },
+  {
+   "step": 20,
+   "greedy_strict": 0.578125,
+   "sampled_strict": 0.4375,
+   "format": 1.0,
+   "mean_len": 50.6875,
+   "n": 64,
+   "k": 4
+  },
+  {
+   "step": 30,
+   "greedy_strict": 0.59375,
+   "sampled_strict": 0.49609375,
+   "format": 1.0,
+   "mean_len": 51.0625,
+   "n": 64,
+   "k": 4
+  },
+  {
+   "step": 40,
+   "greedy_strict": 0.609375,
+   "sampled_strict": 0.5234375,
+   "format": 1.0,
+   "mean_len": 50.71875,
+   "n": 64,
+   "k": 4
+  },
+  {
+   "step": 50,
+   "greedy_strict": 0.5625,
+   "sampled_strict": 0.47265625,
+   "format": 1.0,
+   "mean_len": 50.265625,
+   "n": 64,
+   "k": 4
+  },
+  {
+   "step": 60,
+   "greedy_strict": 0.625,
+   "sampled_strict": 0.5234375,
+   "format": 1.0,
+   "mean_len": 50.09375,
+   "n": 64,
+   "k": 4
+  }
+ ],
+ "reference_one_per_update": {
+  "after": {
+   "1": 0.48125,
+   "2": 0.46875,
+   "3": 0.4425
+  },
+  "mean": 0.46416666666666667,
+  "sd": 0.01977740714384303
+ },
+ "seed_sds_above_reference": 3.4235192126492584,
+ "paired_vs_seed": {
+  "mean": 0.050625,
+  "se": 0.016099211000830015,
+  "z": 3.1445640408955424,
+  "n": 200
+ },
+ "stages": {
+  "tests": {
+   "status": "done",
+   "minutes": 1.2
+  },
+  "validate": {
+   "status": "done",
+   "minutes": 0.1
+  },
+  "run": {
+   "status": "done",
+   "minutes": 44.7
+  }
+ }
+}

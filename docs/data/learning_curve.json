@@ -1,0 +1,195 @@
+{
+ "code": "08cda29f9650756342175cbe5e1fcd7fe1a7c2d3",
+ "dry_run": false,
+ "config": "configs/base.yaml",
+ "steps": 120,
+ "seed": 1,
+ "curve_every": 10,
+ "curve_n": 64,
+ "curve_k": 4,
+ "environment_first_session": {
+  "python": "3.13.18",
+  "torch": "2.14.1+cu130",
+  "cuda": "13.0",
+  "transformers": "5.24.1",
+  "peft": "0.22.0",
+  "gpu": "Tesla T4",
+  "resources": {
+   "gpu": {
+    "name": "Tesla T4",
+    "memory_used_mb": 0,
+    "memory_total_mb": 15360
+   },
+   "ram_available_gb": 11.4,
+   "disk_free_gb": {
+    "/content/drive/MyDrive/grpo_results/learning_curve": 223.6,
+    "/content": 235.3
+   }
+  }
+ },
+ "run": {
+  "points": 13,
+  "train_minutes": 26.6,
+  "chart_minutes": 12.9,
+  "sampled_before": 0.231875,
+  "sampled_after": 0.52125,
+  "greedy_before": 0.565,
+  "greedy_after": 0.625
+ },
+ "curve": [
+  {
+   "step": 0,
+   "greedy_strict": 0.515625,
+   "sampled_strict": 0.19140625,
+   "format": 0.96875,
+   "mean_len": 48.9375,
+   "n": 64,
+   "k": 4
+  },
+  {
+   "step": 10,
+   "greedy_strict": 0.5625,
+   "sampled_strict": 0.296875,
+   "format": 1.0,
+   "mean_len": 49.09375,
+   "n": 64,
+   "k": 4
+  },
+  {
+   "step": 20,
+   "greedy_strict": 0.546875,
+   "sampled_strict": 0.375,
+   "format": 1.0,
+   "mean_len": 49.28125,
+   "n": 64,
+   "k": 4
+  },
+  {
+   "step": 30,
+   "greedy_strict": 0.546875,
+   "sampled_strict": 0.40234375,
+   "format": 1.0,
+   "mean_len": 51.1875,
+   "n": 64,
+   "k": 4
+  },
+  {
+   "step": 40,
+   "greedy_strict": 0.515625,
+   "sampled_strict": 0.41015625,
+   "format": 0.984375,
+   "mean_len": 66.140625,
+   "n": 64,
+   "k": 4
+  },
+  {
+   "step": 50,
+   "greedy_strict": 0.546875,
+   "sampled_strict": 0.44921875,
+   "format": 1.0,
+   "mean_len": 56.609375,
+   "n": 64,
+   "k": 4
+  },
+  {
+   "step": 60,
+   "greedy_strict": 0.609375,
+   "sampled_strict": 0.49609375,
+   "format": 1.0,
+   "mean_len": 50.28125,
+   "n": 64,
+   "k": 4
+  },
+  {
+   "step": 70,
+   "greedy_strict": 0.578125,
+   "sampled_strict": 0.46875,
+   "format": 1.0,
+   "mean_len": 50.609375,
+   "n": 64,
+   "k": 4
+  },
+  {
+   "step": 80,
+   "greedy_strict": 0.53125,
+   "sampled_strict": 0.46875,
+   "format": 1.0,
+   "mean_len": 50.9375,
+   "n": 64,
+   "k": 4
+  },
+  {
+   "step": 90,
+   "greedy_strict": 0.53125,
+   "sampled_strict": 0.46484375,
+   "format": 1.0,
+   "mean_len": 48.390625,
+   "n": 64,
+   "k": 4
+  },
+  {
+   "step": 100,
+   "greedy_strict": 0.578125,
+   "sampled_strict": 0.453125,
+   "format": 1.0,
+   "mean_len": 48.5,
+   "n": 64,
+   "k": 4
+  },
+  {
+   "step": 110,
+   "greedy_strict": 0.59375,
+   "sampled_strict": 0.46875,
+   "format": 1.0,
+   "mean_len": 47.921875,
+   "n": 64,
+   "k": 4
+  },
+  {
+   "step": 120,
+   "greedy_strict": 0.625,
+   "sampled_strict": 0.47265625,
+   "format": 1.0,
+   "mean_len": 48.4375,
+   "n": 64,
+   "k": 4
+  }
+ ],
+ "checks": [
+  {
+   "which": "before",
+   "step": 0,
+   "chart_greedy": 0.515625,
+   "full_greedy": 0.515625,
+   "chart_sampled": 0.19140625,
+   "full_sampled": 0.20703125,
+   "greedy_matches": true
+  },
+  {
+   "which": "after",
+   "step": 120,
+   "chart_greedy": 0.625,
+   "full_greedy": 0.625,
+   "chart_sampled": 0.47265625,
+   "full_sampled": 0.45703125,
+   "greedy_matches": true
+  }
+ ],
+ "best_step": 60,
+ "gain_first_half": 0.3046875,
+ "gain_second_half": -0.0234375,
+ "stages": {
+  "tests": {
+   "status": "done",
+   "minutes": 1.2
+  },
+  "validate": {
+   "status": "done",
+   "minutes": 0.1
+  },
+  "run": {
+   "status": "done",
+   "minutes": 38.5
+  }
+ }
+}
